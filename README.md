@@ -12,8 +12,6 @@ An unofficial mod for **Dynasty Warriors 8 Empires** (Steam version). It works a
 
 Because the HUD UI has been moved, some selection items at the start of Conquest Mode are slightly out of place, and the bonus values can overlap the weapon descriptions and make them hard to read. These come from the design changes and cause no problems in the game, so they will not be fixed.
 
-Values edited with 357E Editor cannot be reverted or edited again. Please edit these yourself before making a request.
-
 Requests to change the game core are accepted only as suggestions and will not be added (they are added only when the author finds something inconvenient in their own play).
 
 An unofficial mod for **Dynasty Warriors 8 Empires** (Steam version). It works as a single `dinput8.dll` and is configured with `version.ini`. It fixes bugs in the original game and prevents crashes. You can also adjust battle balance, AI behavior and the on-screen layout. It also has an **auto battle** mode that hands your character to the AI.
