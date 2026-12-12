@@ -1,5 +1,8 @@
 # 真・三國無双7 Empires mod(dinput8.dll)
 
+.exe側で動くmodは別々になりこちらに移行しました　https://github.com/overmase/dynasty-warriors-8-empires-AI-mod
+357E Editorで作られたmodもあります、これは.exeで使うため,このmodのDLLと一緒に併用できます
+
 **日本語** | [English](README.md) | [繁體中文](README.zh-TW.md)
 
 **真・三國無双7 Empires**(Steam 版)の非公式 mod です。`dinput8.dll` 1つで動き、`version.ini` で設定します。ゲーム本来の不具合を直したり、クラッシュを防いだりします。戦いのバランスや AI の動き、画面の配置も調整できます。プレイヤーの操作を AI に任せる「オートバトル」もあります。
