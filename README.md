@@ -1,5 +1,8 @@
 # Dynasty Warriors 8 Empires Mod (dinput8.dll)
 
+Mods that run on the .exe side have been moved to a separate repository: https://github.com/overmase/dynasty-warriors-8-empires-AI-mod
+There are also mods created with 357E Editor; these are used with the .exe and can be used together with this mod's DLL.
+
 [日本語](README.ja.md) | **English** | [繁體中文](README.zh-TW.md)
 
 An unofficial mod for **Dynasty Warriors 8 Empires** (Steam version). It works as a single `dinput8.dll` and is configured with `version.ini`. It fixes bugs in the original game and prevents crashes. You can also adjust battle balance, AI behavior and the on-screen layout. It also has an **auto battle** mode that hands your character to the AI.
