@@ -1,4 +1,113 @@
-# What's new — 2026-11-25 (272)
+# What's new — 2026-12-12 (390)
+
+Changes since the previous public build **2026-11-25 (272)**. Older changes are listed further down under "Changes in earlier builds".
+
+> **About the included `version.ini`:** it is again the author's own play settings. The investigation (probe) keys are turned off. The author's personal song settings (`[BgmTable]` and the song names in `[Text]`) are not included.
+
+> **Added maps:** to use the added maps, extract `dynasty-warriors-8-empires-mod-maps.zip` from Releases and put its `data` folder into the game folder (see "Installation" in the README). Added maps, the gauntlet and the BGM unlock now work on the Japanese, English and Traditional Chinese versions.
+
+## Added maps (battlefields 143-165) `[FreeMode]`
+- `MapPort`: 23 maps from Dynasty Warriors 8 Xtreme Legends and others can be played in Free Mode as battlefields 143-165. Terrain, bases, paths and the minimap are read from the files in `data\dlc\data`.
+  - 143 Hulao Gate / 144 Guandu / 145 Onin War / 146 Wuzhang Plains / 147 Wancheng / 148 Xuzhou / 149 Jingzhou / 150 Fan Castle / 151 Raid on Xu Chang / 152 Yiling / 153 New Hefei Castle / 154 Runan / 155 Sima Shi / 156 Raid on Chang'an / 157 Tong Gate / 158 Wuzhang Palace / 159 Guandu / 160 Nanzhong / 161 Shouchun / 162 Xu Chang Coup / 163 Swift Thunder, 164 Storm (Challenge Mode maps) / 165 previous game's gauntlet
+- Add them to the list with `ExtraStages` and name them with `StageName<number>` (`StageName<number>_EN` for the English version, `StageName<number>_CN` for the Chinese version). The name also appears on the "Battlefield" row of the setup screen.
+- `RandomStage=1`: the random setting can also pick the added battlefields.
+- `MapPortFallback` / `MapObjLimit` etc.: the map used when a file is missing, and the limit of map objects (to avoid crashes).
+- 150 Fan Castle: removed the rocks that blocked the roads (objects that a Xtreme Legends event removes).
+
+## Gauntlet `[Raid]`
+- Shows the hidden raid "一蓮托生" in the Free Mode raid list (`ShowHidden`) and turns it into a gauntlet on battlefield 165 (`RaidSlot`).
+- Enemy officers appear one at a time, and the stat rank goes up after each defeat (`StatRankStep`). You can set the number of officers to defeat (`Count`), the number of first enemy officers (`EnemyCount`, up to 20; after that, random ones from the defeated officers), the candidate pool (`Pool`), difficulty and level, bonus points (`KillPoints` / `ClearPoints`) and the time limit (`TimeLimit`, minutes).
+- `StatRankStepDefense=0`: each defeat raises only HP and attack, not defense (so enemies don't get too tough).
+- `ChasePlayer=1`: officers on the field always target the player regardless of distance (you can't run away to heal).
+- Soldiers no longer come with the enemy officers (`NoSoldiers=1`).
+- The gauntlet battlefield can be hidden from the Free Mode battlefield list (`HideStage`).
+
+## Per-battlefield rules `[StageRule]`
+- `NoCampDefend`: no main camp defense on that battlefield (on narrow maps both armies otherwise keep going back to their camp).
+- `Assault` / `AssaultSeconds`: officers on both sides (except the player) keep attacking the nearest enemy officer, or the enemy main camp when there is none.
+- `Respawn<number>=sec` / `=ally sec,enemy sec`: respawn time.
+- `Bgm<number>=song`: the song played as the "default" BGM on an added map.
+- The included ini uses these on 164 (Storm), which also has no base facilities.
+
+## Stratagems
+- **Enemy large-scale stratagems**: the enemy army's AI used only the same large-scale stratagem, or hardly any, because of each stratagem's "battle situation" condition.
+  - `[AI] LargeStratagemIgnoreSituationAlly` / `LargeStratagemIgnoreSituationEnemy`: removes that condition (the included ini: enemies only).
+  - `[AI] StratagemBaseNeedAlly` / `StratagemBaseNeedEnemy`: multiplier for the number of bases a large-scale stratagem needs (the AI uses 2.5x in the original game; `-1` = keep).
+  - `[AI] LargeStratagemAfterSec` / `LargeStratagemIntervalSec`: when the army AI starts using large-scale stratagems and how often it considers them.
+- `[Hud] EnemyStratagemCountOffset`: moves the countdown number of the enemy large-scale stratagem (it overlapped the map when the map was moved with `MapOffset`; the included ini puts it below the map on the right).
+- `[StratagemAI] AlliesOnly=type,...`: stratagems that also affect allies skip the user's own unit (allies only).
+- "Bond" and "Focused Attack" are reworked in the included ini.
+  - **Bond** (`AlliesOnly=48`): movement speed x1.6 and attack speed x1.2 for nearby allies (not yourself) for 90 seconds, cost 4.
+  - **Focused Attack**: summons 2 officers and gives nearby allies attack x3.5 for 90 seconds, cost 4 (the summoned officers appear later, so they may not get it).
+  - When the game gives an effect to allied units it uses the time of effect 1 (`.04`). Put seconds in `.04` even when effect 1 has no duration (such as summon).
+
+## AI and damage
+- `[ADSC]` (attack damage scale): damage dealt by the AI (everyone except the player) per attacker TypeID. With three values it is "to player, to officers, to soldiers and captains" (officers include the enemy commander). Useful when AI-vs-AI attacks are too weak, e.g. a Musou can't defeat a base captain.
+- `[AutoBattle] DamageScale`: damage dealt by the player during auto battle (two values = "to officers, to soldiers and captains").
+- `[Status] StatRankDefense=0`: the stat rank (`StatRank`) doesn't raise defense.
+- `[Mod] MusouOnly1` / `BlockMusouConds`: everyone, including you, can use only Musou 1 (like generic officers that have no Musou 2 / aerial Musou). `MusouOnly1=2` = AI only, `3` = player only.
+- `[AI] AffinitySwitchCooldownMs` / `AffinitySwitchDelayMs`: ranges such as `10000-25000` make the affinity weapon-switch cooldown and delay random per officer.
+- `[Mod] OfficerDamageToUnique` / `OfficerDamageToGeneric` / `OfficerDamageToEdit`: damage officers take from AI officers, by the victim's kind.
+- `[AITarget] SkipDeadTarget`: also stops targeting officers that are down with almost no HP or whose troops are gone.
+- **Fix**: AI officers sometimes attacked facing away from their opponent in the combo after guarding (`ReactAfterCombo`) or the attack after guarding too long (`GuardMaxMs...`). They now turn to the opponent once at the start.
+- `[Target] FaceMinDistance` (default 150): no facing correction when the opponent is almost on top of you. This fixes officers spinning in place when they overlapped a hidden officer (an officer that only has an icon).
+
+## Air recovery
+- `[Item] UkemiAddActions=action:ms,...`: in the original game the Wind Pearl recovery only works after small knockbacks and launches (the big blow-away actions have no recovery entry). This adds recovery to those actions, usable after the given milliseconds in that action (around the top of the arc). The included ini uses `111:200,683:350,684:0`.
+- `[AI] AirEscapeSeconds` etc. (escape with recovery / aerial Musou after being juggled too long, against infinite combos): it also uses the added recovery, so it now works after big blow-aways too. The same for the AI.
+
+## Items and weapons `[Drop]`
+- `WeaponDropChance`: chance (%) that a generic officer drops a weapon (original 10). It didn't work in earlier builds and has been remade.
+- `UniqueWeaponDropChance`: chance (%) that a unique officer drops a weapon (`-1` = original, always).
+- `ConquestWeapon=1`: officers drop weapons in Conquest Mode battles too, and you get them.
+- `WeaponDropAnyKill=1`: weapons drop with any kind of finishing blow, not only Musou / Awakening / elemental.
+
+## English and Traditional Chinese versions
+- Added maps, the gauntlet and the BGM unlock now work on the English and Chinese versions (including the shifted DLC numbers in the Chinese LINKDATA).
+- `[Text_EN]` / `[Text_CN]`: text used only by that version (overrides the same id in `[Text]`). Use ASCII for English and Traditional Chinese for Chinese. The gauntlet name and description and the Bond / Focused Attack descriptions are included.
+- `StageName<number>_EN` / `StageName<number>_CN`: names of the added battlefields (the Chinese names are now Traditional Chinese).
+
+## Reinforcements `[Reinforce]` / `[ReinforceConquest]`
+- When reinforcements arrive (`AllyTime` / `EnemyTime`) and the interval from the second one (`AllyInterval` / `EnemyInterval`, ranges such as `90-120` work). Free Mode and Conquest are separate.
+- In Free Mode, empty reinforcement slots can be filled with random officers (`AllyFill` / `EnemyFill`, candidates `...FillPick`).
+
+## Conquest Mode `[Conquest]`
+- `StageMap`: added maps can be used for Conquest regions. Write several candidates like `region:number|number|number@chance` to pick one each battle (examples in the included ini).
+- `SameSexMarriage=1`: confession and marriage regardless of gender.
+- `FamilyExtra=1`: confession and sworn-sibling requests keep coming after the slots are full. The extra family is remembered by the mod per save and follows you when you leave a force, change force or betray. Limits with `FamilySpouseMax` / `FamilySwornMax`, a mark before the name with `FamilyMark`.
+- `CompanionLvFix=1`: officers who follow you after a betrayal etc. joined at Lv 1; now they get the player's level.
+
+## Bases and soldiers `[Base]` / `[Mod]`
+- `MainCampMove=battlefield:base>base,...`: moves a main camp to another base. `BaseList=1` writes the bases of each battlefield to `DW8E_Bases.txt`.
+- `BaseSquadId` / `RoamingSquadId`: `number*weight` sets how often each appears (up to 64 entries). Now also works for the captains of bases 15-19.
+- `UniqueSwapMargin` / `UniqueNearRange`: when unique models are swapped, officers near the player are shown first. **Keep `LoadTableSize` at 90** (larger values crash).
+
+## Target `[Target]`
+- **Targeting now uses a stick click**: `LockButton=1` (right stick click R3) / `2` (left stick click L3). Click again to release.
+- `SwitchInput`: while a target is locked, hold guard (L1) and flick a stick down to switch to the next opponent.
+- `LockCamera`: keep the camera on the target (`1`), vertical only (`2`), vertical only while guarding (`3`).
+- `UkemiFacePlayerMs`: how long the player keeps facing the opponent after an air recovery.
+- The older double-tap guard (`DoubleTapGuard`) is off in the included ini because repeated air recoveries released the target.
+
+## BGM `[Sound]` / `[BgmTable]`
+- `UnlockBgm=1`: songs that have data but could not be chosen become selectable for battles, Conquest and the sound test. `UnlockBgmDlc` also unlocks songs in the DLC ranges (without the DLC they may not play or may crash).
+- `[BgmTable]`: rewrites the song table (advanced; when you provide your own `RES\B00ddd.bin`).
+
+## Other changes and fixes
+- `[Debug] DumpText=2` writes the whole text table to `DW8E_TextAll.txt`, and `TextSeen=1` writes the text the game used to `DW8E_TextSeen.txt` (to find ids for `[Text]`).
+- Fixed: the random range of `[Situation] TroopRatio` (`0.1-0.5`) didn't work.
+- Officers in the reinforcement slots (TypeID 31-40) are now treated as officers too (targeting, AI targets, orders, escorts).
+
+## Known issues and limitations
+- The frequency of roaming units can't be changed yet.
+- In the Free Mode map selection, the regions of added maps and DLC maps are not highlighted.
+- Some added maps still have visual problems such as missing water textures. The ladder on 150 Fan Castle is invisible, but you can climb it when you get close (the climb icon appears).
+- On 153 New Hefei Castle the drawbridges that a Xtreme Legends event lowers stay up, so some places can't be passed.
+- The number of officers that can be shown with their models at the same time is limited, so in battles with many officers (8 vs 8 etc.) some officers may become invisible (icon only).
+
+---
+
+# Changes in earlier builds — 2026-11-25 (272)
 
 Changes since the previous tester build **2026-11-13 (163)**. Older changes are listed further down under "Changes in earlier builds".
 

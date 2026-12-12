@@ -37,10 +37,11 @@ With any other `Launch.exe`, the DLL changes nothing. It only writes `[停止]` 
 
 ## Installation
 
-1. Download `dinput8.dll` and `version.ini`.
-2. Put both files in the game folder (where `Launch.exe` is).
+1. Download `dinput8.dll` and `version.ini`. To use the added maps, also download `dynasty-warriors-8-empires-mod-maps.zip` (the map files, about 1.4 GB) from Releases and extract it.
+2. Put `dinput8.dll` and `version.ini` in the game folder (where `Launch.exe` is).
    Example: `C:\Program Files (x86)\Steam\steamapps\common\Dynasty Warriors 8 - Empires\`
-3. Start the game as usual.
+3. To use the added maps (see "Added maps and gauntlet" below), copy the extracted `data` folder over the game folder as it is (the `.bin` files go into `data\dlc\data\`; no original game files are overwritten).
+4. Start the game as usual.
 
 **To update:** replace `dinput8.dll`. Either replace `version.ini` with the new one, or add the new sections to your own ini (keys you don't write keep the vanilla behavior).
 
@@ -61,6 +62,7 @@ Every feature can be turned on or off, or adjusted, in `version.ini` (the commen
 | `[Mod]` LoadTableGuard | Prevents the crash when the officer load table (90 entries) becomes full |
 | `[Mod]` CrashGuard… | Guards against crashes caused by bugs in the original game (including broken officer motion command data) |
 | `[Mod]` RandomSeed | Fixes the game's random numbers being the same sequence every launch (Free Mode random officers etc. were always the same) |
+| `[Mod]` UniqueSwapMargin / UniqueNearRange | When unique models are swapped, officers near the player are shown first (keep `LoadTableSize` at 90) |
 
 ### Soldiers and escorts
 
@@ -69,6 +71,7 @@ Every feature can be turned on or off, or adjusted, in `version.ini` (the commen
 | `[Mod]` AllyStrayZako / AllyEscort / EnemyEscort / EnemyLinkedZakoLevel | Turns allied stray soldiers and officers' escort squads on or off, and reduces the soldiers attached to enemy escorts |
 | `[Mod]` EnemyEscortRewrite / BaseEscortRewrite / RoamingEscortRewrite | Changes the unit type of enemy escort squads (officers / base captains / roaming captains) |
 | `[EnemyPower]` | Damage multiplier for enemy base captains, roaming captains and soldiers (officers are not affected) |
+| `[Reinforce]` / `[ReinforceConquest]` | When reinforcements arrive and the interval between them (Free Mode / Conquest separately). In Free Mode, empty reinforcement slots can be filled with random officers (`AllyFill` / `EnemyFill`) |
 | `[Mod]` EnemyOfficerEscortSize / EnemyBaseEscortSize / EnemyRoamingEscortSize | Multiplier for the number of regular escort soldiers of enemies (`EscortSizeLimit` caps the battlefield total). Only 150 bodies in total can be on the battlefield, so **raising these above 1 is not recommended** |
 
 ### Battle balance and stats
@@ -77,46 +80,55 @@ Every feature can be turned on or off, or adjusted, in `version.ini` (the commen
 |---|---|
 | `[HpScale]` | HP multiplier per TypeID (less damage taken / a longer gauge) |
 | `[Affinity]` | Weakens the slow-motion at a weapon affinity disadvantage, removes the counter window, and makes enemies flinch even at a disadvantage (`FlinchAtDisadvantage`) |
-| `[Status]` | Max value of the officer info screen gauges (`GaugeMax`), stat cap (`StatMax`, up to 30000), stat rank (`StatRank`, a range like `1-6` also works) |
+| `[Status]` | Max value of the officer info screen gauges (`GaugeMax`), stat cap (`StatMax`, up to 30000), stat rank (`StatRank`, a range like `1-6` also works). `StatRankDefense=0` keeps defense from rising |
 | `[Stratagem]` | Stratagem cooldown (player / allied AI / enemy), AI wait time and point recovery, effect duration, area that affects allies, max value of your stratagem gauge |
 | `[StratagemOverride]` | Cooldown and duration multipliers for each stratagem type (the number and name of every stratagem are listed in the ini) |
 | `[WeaponAffinity]` | Attack bonus for each weapon aptitude (★) (vanilla 2 / 5 / 7 / 10). Can be applied to the player only |
 | `[StratagemParam]` / `[StratagemInfo]` / `[StratagemShotParam]` | Directly edits stratagem definition values (effect type, duration, strength, cost, cooldown, AI use chance, number of units retreating from large-scale stratagems, whether allies are affected, etc.; advanced). The original values are written to `DW8E_StratagemParam_Default.txt` |
-| `[StratagemAI]` | Unlocks the unused stratagems "Bond" and "Focused Fire" (`Unlock`), number of bases taken by Base Raid / Base Seize (`BaseRaidCount` / `BaseSeizeCount`), number of officers summoned (`SummonCount`) |
+| `[StratagemAI]` | Unlocks the unused stratagems "Bond" and "Focused Fire" (`Unlock`), number of bases taken by Base Raid / Base Seize (`BaseRaidCount` / `BaseSeizeCount`), number of officers summoned (`SummonCount`). Ally-range stratagems can skip the user's own unit (`AlliesOnly`) |
 | `[Rescue]` | Getting near an allied officer with low HP heals them ("Rescued ○○") |
+| `[Mod]` OfficerDamageToUnique / Generic / Edit | Multiplier for damage an officer takes from AI officers, by the victim's kind. Testing showed unique officers took half the damage edit officers took |
 | `[Chaos]` | When a battle starts, randomizes your two weapons from all types (`RandomWeapon`, strength via `RandomWeaponTier`) |
 
 ### AI and the battlefield
 
 | Section | What it does |
 |---|---|
-| `[AI]` | AI level (allies / enemies separately), air recovery chance, and chances of an aerial Musou / charge attack / attack / jump after an air recovery or while being juggled |
+| `[AI]` | AI level (allies / enemies separately), air recovery chance, and chances of an aerial Musou / charge attack / attack / jump after an air recovery or while being juggled. Escape with recovery / aerial Musou after being juggled too long (`AirEscape...`, also after big blow-aways) |
 | `[AITarget]` | Officer AI targets nearby enemy officers, drops unreachable targets, and enemy AI focuses less on the player |
 | `[BaseCapture]` | How fast AI officers reduce base durability off-screen (allies / enemies separately) |
 | `[OffscreenMarch]` | March speed of off-screen officers (allies / enemies separately), and speed when returning to defend the main camp |
 | `[MainCamp]` | When enemy officers come near a main camp, that army's officers defend it (allies / enemies separately). They can also avoid being held up on the way back |
 | `[AutoBattle]` | **Auto battle.** F8 = on / F10 = off (a pad button combination also works). The AI marches, captures bases, defends the main camp, attacks, guards and uses Musou. You can take less damage while it is on |
+| `[AutoBattle]` DamageScale | Damage multiplier dealt by the player during auto battle |
 | `[AI]` Aggressive… / CloseIdle… / …GuardHoldMs / ReactGuard… / ReactAfter… | Aggressive AI that skips "wait and see", actions when pressed up close, delay before releasing guard, guarding against the opponent's attacks and what to do after |
-| `[AI]` AffinitySwitchAlly / AffinitySwitchEnemy / AISwitch | Allied / enemy officers also switch weapons by affinity (with a cooldown). Stops the AI's switch attack or replaces it with another move (experimental) |
+| `[AI]` AffinitySwitchAlly / AffinitySwitchEnemy / AISwitch | Allied / enemy officers also switch weapons by affinity. The cooldown and the delay before switching can be ranges such as `10000-25000` so that officers don't all switch at the same moment. Stop the AI's switch attack or replace it with another motion (experimental) |
 | `[AITarget]` SkipDeadTarget / EscortNearRange | Don't keep targeting fallen opponents. Officers taken along with an escort request target nearby enemy officers |
+| `[ADSC]` | Damage dealt by the AI, per attacker TypeID (can be separate "to player, to officers, to soldiers and captains"). For when AI-vs-AI attacks are too weak, e.g. a Musou can't defeat a base captain |
+| `[AI]` LargeStratagemIgnoreSituation... / StratagemBaseNeed... / LargeStratagemAfterSec / LargeStratagemIntervalSec | Removes the "battle situation" condition of large-scale stratagems (when the enemy uses only the same one or none), multiplier for the bases needed, when the AI starts using them and how often it considers them |
+| `[Mod]` MusouOnly1 / BlockMusouConds | Everyone (or only the AI / only the player) can use only Musou 1 |
 | `[AutoBattle]` UseStratagem / AffinitySwitch / UnstuckAttack | Uses stratagems during auto battle, switches weapons with R1 by affinity, also uses normal attacks when stuck |
 | `[MainCamp]` OnlyWhenReachable | Don't go back to defend the main camp when the bases don't connect to it |
 | `[Situation]` | Redoes the start-of-battle base split by troop ratio (`TroopRatio`, e.g. heavy-disadvantage battles) |
-| `[Base]` / `[BaseUpgrade]` / `[BaseEffect]` | Random base types and levels, main / sub camp levels, base durability multiplier, base upgrade costs, effect values of attack / defense / supply bases |
+| `[Base]` / `[BaseUpgrade]` / `[BaseEffect]` | Random base types and levels, main / sub camp levels, base durability multiplier, base upgrade costs, effect values of attack / defense / supply bases. Move a main camp to another base (`MainCampMove`) |
+| `[StageRule]` | Per-battlefield rules: no main camp defense (`NoCampDefend`), officers keep attacking the nearest enemy officer (`Assault`), respawn time (`Respawn<number>`) |
 
 ### Controls and targeting
 
 | Section | What it does |
 |---|---|
-| `[Target]` | Quickly double-tap guard (L1) to target the nearest enemy officer, double-tap again to release. Keep facing the target (`FaceTarget`: only while guarding / always). Enemy and allied AI also face their opponent while guarding (`FaceTargetAI`) |
+| `[Target]` LockButton | **Click a stick** to target the nearest enemy officer, click again to release (`1` = right stick click R3, `2` = left stick click L3, XInput pad) |
+| `[Target]` SwitchInput | While a target is locked, hold guard (L1) and flick a stick down to switch to the next opponent (`1` = left stick, `2` = right stick) |
+| `[Target]` FaceTarget / FaceTargetAI / LockCamera | Keep facing the target (only while guarding / always / only while attacking or guarding). Enemy and allied AI also face their opponent. Turn the camera toward the target and look up at a launched target (`LockCamera`). No facing correction when the opponent is almost on top of you (`FaceMinDistance`, stops spinning in place) |
+| `[Target]` DoubleTapGuard | The older control: double-tap guard (L1) to target. It is now `0` (off) because repeated air recoveries released the target |
 
 ### Items and weapons
 
 | Section | What it does |
 |---|---|
-| `[Drop]` | Soldiers drop items in Conquest Mode battles too (`ConquestDrop`), drop chance (`DropChance`), every squad member rolls (`AllMembers`) |
+| `[Drop]` | Soldiers drop items in Conquest Mode battles too (`ConquestDrop`), drop chance (`DropChance`), every squad member rolls (`AllMembers`). Chance that officers drop weapons (generic `WeaponDropChance` / unique `UniqueWeaponDropChance`), weapon drops in Conquest too (`ConquestWeapon`), drops with any finishing blow (`WeaponDropAnyKill`) |
 | `[BonusItem]` | Bonus item values: True Phoenix Wing / True White Tiger Fang / True Black Tortoise Shell, Bu Guang sword, Fish Scale Armor and Gan Jiang |
-| `[Item]` | Up to 4 Musou bars (`MusouBarMax`, experimental). Air recovery with L1 at any time with the Wind Pearl (`UkemiAnytime`) |
+| `[Item]` | Up to 4 Musou bars (`MusouBarMax`, experimental). Air recovery with L1 at any time with the Wind Pearl (`UkemiAnytime`). Adds Wind Pearl recovery to hit actions that have none (big blow-aways and launches) (`UkemiAddActions`) |
 | `[ItemParam]` | Directly edits the effect values of equipment items and bonus items (advanced) |
 
 ### Screen
@@ -127,6 +139,7 @@ Every feature can be turned on or off, or adjusted, in `version.ini` (the commen
 | `[Map]` | Adds a "hidden" step to the map toggle; position and size of the local map |
 | `[AllyHP]` | Shows allied officers' names and HP at the left edge of the screen (F9 toggles it). Can also show your main camp durability on the top line (`ShowCamp`) |
 | `[Hud]` | Moves HUD parts (your gauge, order panel, K.O. COUNT, map, battle situation gauge, combo counter, enemy officer gauge, base durability box). Shows the remaining time of power-ups (items and stratagems) at the bottom of the screen (`BuffTime`). Shows the number of Musou bars and HP as text (`PlayerInfo`, F9). Lets your HP gauge and the enemy officer's HP gauge grow beyond 1000 max HP (`HpBar…` / `TargetBar…`) |
+| `[Hud]` EnemyStratagemCountOffset | Moves the countdown number of the enemy large-scale stratagem |
 | `[Camera]` | Camera distance and angle (FOV) for normal and guard |
 | `[Camera]` WallCollision | Turns off camera collision with walls and placed objects (the camera no longer stops near walls) |
 | `[Hud]` TargetHP / TargetLevel / PlayerInfoLevel | Shows the targeted enemy officer's HP numbers and level, and your own level |
@@ -158,7 +171,10 @@ Every feature can be turned on or off, or adjusted, in `version.ini` (the commen
 | `[Conquest]` HideDamageForecast | Hides the "damage forecast" in the territory info (for when territory damage is randomized) |
 | `[Conquest]` AllyGrowth / EnemyGrowth | Merit growth multiplier for officers other than you (your country / other countries and free officers) |
 | `[Conquest]` FatigueAdd / FatigueMul / FatigueStat / FatigueStat2 | Fatigue added when returning from battle, and the stat % lowered by fatigue |
-| `[Conquest]` StageMap | Replaces the battlefield of a conquest region |
+| `[Conquest]` StageMap | Replaces the battlefield of a conquest region. Write several candidates like `7:29|144|151@50` to pick one of them; the number after `@` is the chance (%) of replacing. Added maps can be used too |
+| `[Conquest]` SameSexMarriage | Confession and marriage regardless of gender |
+| `[Conquest]` FamilyExtra / FamilySpouseMax / FamilySwornMax / FamilyMark | Confession and sworn-sibling requests keep coming after the spouse / sworn-sibling slots are full (the mod remembers the extra family per save, and they follow you when you leave a force etc.). Limits and a mark before family names |
+| `[Conquest]` CompanionLvFix | Officers who follow you after a betrayal etc. joined at Lv 1; this gives them the player's level |
 | `[AutoSave]` | Quick-saves automatically when the month changes (also after returning from battle) and keeps timestamped backups in `Savedata\ModAutoSave`. `BlockSoftReset` blocks the soft reset (Space + Delete / Start + Select) only in Conquest Mode, or always |
 | `[ConquestParam]` | Directly edits the conquest fixed-value table (advanced) |
 
@@ -168,11 +184,21 @@ Every feature can be turned on or off, or adjusted, in `version.ini` (the commen
 |---|---|
 | `[FreeMode]` Random… | Whether unique / generic / edit officers are included in the random sortie officers |
 | `[FreeMode]` RequestOfficer | Replaces the fixed "brigade leader" of request battles with another officer (experimental) |
-| `[FreeMode]` ExtraStages / StageMap / StageName… | Adds maps such as the previous game's Xu Chang (escort) and Luoyang (assassination) to the stage list, replaces region battlefields, list names |
+| `[FreeMode]` ExtraStages / StageMap / StageName… | Adds the previous game's Xu Chang (escort), Luoyang (assassination) and the added maps to the battlefield list, replaces a region's battlefield, and sets the names in the list |
+| `[FreeMode]` RandomStage | Also include the added battlefields in the random setting |
+
+### Added maps and gauntlet
+
+| Section | What it does |
+|---|---|
+| `[FreeMode]` MapPort | Play 23 maps from Dynasty Warriors 8 Xtreme Legends and others as battlefields 143-165 (needs the files in `data\dlc\data`). Names are set with `StageName143` etc. |
+| `[Raid]` | **Gauntlet**: turns the raid "一蓮托生" in the Free Mode raid list into a gauntlet on battlefield 165. Enemy officers come one at a time and get stronger after each defeat. Time limit (`TimeLimit`), number of officers (`Count`), bonus points. Officers on the field always target the player (`ChasePlayer`), `StatRankStepDefense=0` keeps defense from rising |
+| `[StageRule]` | On the narrow map (164) officers keep attacking instead of going back to their camp, respawn time etc. (see "AI and the battlefield") |
+| `[Sound]` UnlockBgm / `[BgmTable]` | Songs that have data but cannot be chosen become selectable for battles and Conquest. `[BgmTable]` rewrites the song table (advanced; when you provide your own `RES\B00ddd.bin`) |
 
 The included `version.ini` is the settings the author actually plays with (many features are on). Set a value back to the vanilla value written in its comment to return that part to normal.
 
-**Not working yet:** `[Drop]` `WeaponDropChance`, `[Display]` `Width` / `Height`, the investigation keys in `[Debug]` (except `DumpText` / `DemoSeconds` / `WatchResetKey`), `[StratagemAI]` `Use` (on hold), `[Camera]` `TerrainCollision`, and `[EnemyPower]` `…Difficulty` / `…AiRow`. The ini also marks them with "These don't work now". Please don't change these values.
+**Not working yet:** `[Display]` `Width` / `Height`, the investigation keys in `[Debug]` (except `DumpText` / `DemoSeconds` / `WatchResetKey`; this includes `OnlineJoinTest` / `OnlineHostTest`), `[StratagemAI]` `Use` (on hold), `[Camera]` `TerrainCollision`, `[EnemyPower]` `…Difficulty` / `…AiRow`, and `[Mod]` `LoadTableSize` above 90 (it crashes). The ini also marks them with "These don't work now". Please don't change these values.
 
 ## Log files
 

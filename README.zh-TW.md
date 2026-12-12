@@ -38,10 +38,11 @@ DLL 會讀取 `Launch.exe` 的建置時間戳記,自動使用對應版本的位�
 
 ## 安裝方法
 
-1. 下載 `dinput8.dll` 與 `version.ini`。
-2. 把兩個檔案都放到遊戲資料夾(`Launch.exe` 所在的位置)。
+1. 下載 `dinput8.dll` 與 `version.ini`。要使用追加地圖時,也請從 Releases 下載 `dynasty-warriors-8-empires-mod-maps.zip`(地圖檔案,約 1.4GB)並解壓縮。
+2. 把 `dinput8.dll` 與 `version.ini` 放到遊戲資料夾(`Launch.exe` 所在的位置)。
    例如:`C:\Program Files (x86)\Steam\steamapps\common\Dynasty Warriors 8 - Empires\`
-3. 照平常的方式啟動遊戲。
+3. 要使用追加地圖(見下方「追加地圖・連戰」)時,把解壓縮後的 `data` 資料夾直接疊放到遊戲資料夾(`.bin` 檔會放進 `data\dlc\data\`,不會覆蓋遊戲原有的檔案)。
+4. 照平常的方式啟動遊戲。
 
 **更新:** 替換 `dinput8.dll`。`version.ini` 可以換成新的,或是把新的區段加到自己的 ini 中(沒有寫的項目會維持遊戲原始狀態)。
 
@@ -62,6 +63,7 @@ DLL 會讀取 `Launch.exe` 的建置時間戳記,自動使用對應版本的位�
 | `[Mod]` LoadTableGuard | 防止武將讀取表(90 筆)滿載時當機 |
 | `[Mod]` CrashGuard… | 防止遊戲原有錯誤造成的當機(包含武將動作指令資料損壞時的防護) |
 | `[Mod]` RandomSeed | 修正遊戲亂數每次啟動都是相同順序,使自由模式的隨機武將等每次都一樣的問題 |
+| `[Mod]` UniqueSwapMargin / UniqueNearRange | 替換專屬外觀時,優先顯示玩家附近的武將(`LoadTableSize` 請保持 90) |
 
 ### 士兵・護衛
 
@@ -70,6 +72,7 @@ DLL 會讀取 `Launch.exe` 的建置時間戳記,自動使用對應版本的位�
 | `[Mod]` AllyStrayZako / AllyEscort / EnemyEscort / EnemyLinkedZakoLevel | 是否讓我方的散兵與武將的護衛出現,並減少敵方護衛附帶的士兵 |
 | `[Mod]` EnemyEscortRewrite / BaseEscortRewrite / RoamingEscortRewrite | 改寫敵方護衛(武將・據點兵長・遊擊隊長)的兵種 |
 | `[EnemyPower]` | 敵方據點兵長・遊擊隊長・士兵造成傷害的倍率(不影響武將) |
+| `[Reinforce]` / `[ReinforceConquest]` | 援軍到來的秒數與間隔(自由 / 爭霸分開)。自由模式中可在空的援軍欄位放入隨機武將(`AllyFill` / `EnemyFill`) |
 | `[Mod]` EnemyOfficerEscortSize / EnemyBaseEscortSize / EnemyRoamingEscortSize | 敵方護衛一般士兵人數的倍率(`EscortSizeLimit` 為戰場人數上限)。戰場上有實體的人數總共只有 150 人,**不建議設為大於 1** |
 
 ### 戰鬥平衡・能力
@@ -78,46 +81,55 @@ DLL 會讀取 `Launch.exe` 的建置時間戳記,自動使用對應版本的位�
 |---|---|
 | `[HpScale]` | 依 TypeID 設定 HP 倍率(減少受到的傷害 / 延長量表) |
 | `[Affinity]` | 減弱武器相性不利時的慢動作、取消反擊的緩衝時間、相性不利時也能讓敵人硬直(`FlinchAtDisadvantage`) |
-| `[Status]` | 武將資訊畫面量表的最大值(`GaugeMax`)、能力上限(`StatMax`,最大 30000)、能力強化的階段(`StatRank`,也可以寫成 `1-6` 這樣的範圍) |
+| `[Status]` | 武將資訊畫面量表的最大值(`GaugeMax`)、能力上限(`StatMax`,最大 30000)、能力強化的階段(`StatRank`,也可以寫成 `1-6` 這樣的範圍)。`StatRankDefense=0` 不提升防禦力 |
 | `[Stratagem]` | 秘計的冷卻時間(自己 / 我方 AI / 敵方)、AI 的等待時間與點數回復、效果時間、對我方有效的範圍、自己的秘計量表最大值 |
 | `[StratagemOverride]` | 依秘計種類設定冷卻時間與效果時間的倍率(ini 中列出了所有秘計的編號與名稱) |
 | `[WeaponAffinity]` | 各武器適性(★)的攻擊加成(原始 2 / 5 / 7 / 10)。也可以只對玩家 |
 | `[StratagemParam]` / `[StratagemInfo]` / `[StratagemShotParam]` | 直接改寫秘計定義的數值(效果種類・時間・強度・消耗・冷卻・AI 使用機率・大規模秘計撤退的部隊數・是否對友軍有效等,進階使用者)。原始數值會寫到 `DW8E_StratagemParam_Default.txt` |
-| `[StratagemAI]` | 解鎖無法使用的秘計「絆」「集中射擊」(`Unlock`)、據點急襲・據點佔領奪取的據點數(`BaseRaidCount` / `BaseSeizeCount`)、召集的人數(`SummonCount`) |
+| `[StratagemAI]` | 解鎖無法使用的秘計「絆」「集中射擊」(`Unlock`)、據點急襲・據點佔領奪取的據點數(`BaseRaidCount` / `BaseSeizeCount`)、召集的人數(`SummonCount`)、讓對友軍有效的秘計只作用於自己以外的友軍(`AlliesOnly`) |
 | `[Rescue]` | 接近 HP 偏低的我方武將時回復其 HP(「救援○○」) |
+| `[Mod]` OfficerDamageToUnique / Generic / Edit | 武將受到 AI 武將攻擊時的傷害倍率(依受傷方的種類)。調查發現無雙武將受到的傷害是編輯武將的一半 |
 | `[Chaos]` | 進入戰場時,自己的 2 把武器從所有種類中隨機決定(`RandomWeapon`,強度用 `RandomWeaponTier`) |
 
 ### AI・戰場
 
 | 區段 | 說明 |
 |---|---|
-| `[AI]` | AI 強度(我方・敵方分開)、空中受身的機率,以及受身後或持續被打飛時使出空中無雙・蓄力攻擊・攻擊・跳躍的機率 |
+| `[AI]` | AI 強度(我方・敵方分開)、空中受身的機率,以及受身後或持續被打飛時使出空中無雙・蓄力攻擊・攻擊・跳躍的機率。持續在空中被打時以受身・空中無雙脫離(`AirEscape…`,大幅被打飛時也有效) |
 | `[AITarget]` | 武將的 AI 鎖定附近的敵方武將、排除到不了的對象、減少敵方 AI 只鎖定玩家的情況 |
 | `[BaseCapture]` | AI 武將在畫面外削減據點耐久力的速度(我方・敵方分開) |
 | `[OffscreenMarch]` | 畫面外武將的進軍速度(我方・敵方分開),以及回防本陣時的速度 |
 | `[MainCamp]` | 敵方武將靠近本陣時,讓該軍的武將防守本陣(我方・敵方分開)。也可以設定為回防途中不被拖住 |
 | `[AutoBattle]` | **自動戰鬥**。F8 開啟 / F10 關閉(也可以同時按手把按鍵)。AI 會進軍、壓制、防守本陣、攻擊、防禦與使用無雙。開啟期間可以減少受到的傷害 |
+| `[AutoBattle]` DamageScale | 自動戰鬥中玩家造成傷害的倍率 |
 | `[AI]` Aggressive… / CloseIdle… / …GuardHoldMs / ReactGuard… / ReactAfter… | 跳過「觀望」的積極 AI、被貼身時的行動、解除防禦前的延遲、對對手攻擊的防禦與之後的行動 |
-| `[AI]` AffinitySwitchAlly / AffinitySwitchEnemy / AISwitch | 我方・敵方武將也依相性切換武器(附冷卻)。不讓 AI 使出切換攻擊,或換成其他動作(試驗) |
+| `[AI]` AffinitySwitchAlly / AffinitySwitchEnemy / AISwitch | 我方・敵方武將也依相性切換武器。冷卻與切換前的延遲可寫成 `10000-25000` 這樣的範圍而隨機(避免同時一起切換)。不讓 AI 使出切換攻擊,或換成別的動作(試驗) |
 | `[AITarget]` SkipDeadTarget / EscortNearRange | 不持續瞄準倒下的對象。護衛要請帶著的武將瞄準附近的敵方武將 |
+| `[ADSC]` | 依攻擊方 TypeID 設定 AI 造成傷害的倍率(也可分為「對玩家, 對武將, 對士兵・兵長」)。適用於 AI 之間的攻擊太弱、無雙也打不倒據點兵長等情況 |
+| `[AI]` LargeStratagemIgnoreSituation… / StratagemBaseNeed… / LargeStratagemAfterSec / LargeStratagemIntervalSec | 移除大規模秘計的「戰況」條件(敵方只用同一個或不用時)、所需據點數的倍率、開始使用的時間與思考間隔 |
+| `[Mod]` MusouOnly1 / BlockMusouConds | 讓所有人(或只限 AI・只限玩家)只能用無雙1 |
 | `[AutoBattle]` UseStratagem / AffinitySwitch / UnstuckAttack | 自動戰鬥中使用秘計、依相性按 R1 切換武器、卡住時也使出通常攻擊 |
 | `[MainCamp]` OnlyWhenReachable | 據點沒有連到本陣時,不回去防守本陣 |
 | `[Situation]` | 以兵力比重新決定戰鬥開始時的據點分配(`TroopRatio`,例如極度劣勢的戰鬥) |
-| `[Base]` / `[BaseUpgrade]` / `[BaseEffect]` | 據點種類與 Lv 的隨機、本陣・副本陣的 Lv、據點耐久力的倍率、據點強化的費用、攻擊・防禦・補給據點的效果數值 |
+| `[Base]` / `[BaseUpgrade]` / `[BaseEffect]` | 據點種類與 Lv 的隨機、本陣・副本陣的 Lv、據點耐久力的倍率、據點強化的費用、攻擊・防禦・補給據點的效果數值。把本陣移到其他據點(`MainCampMove`) |
+| `[StageRule]` | 各戰場的規則:不防衛本陣(`NoCampDefend`)、武將持續攻擊最近的敵方武將(`Assault`)、再出擊的秒數(`Respawn編號`) |
 
 ### 操作・鎖定目標
 
 | 區段 | 說明 |
 |---|---|
-| `[Target]` | 快速按兩下防禦(L1)鎖定附近的敵方武將,再按兩下解除。持續面向目標(`FaceTarget`:只在防禦中 / 一律)。敵我 AI 在防禦中也會面向對手(`FaceTargetAI`) |
+| `[Target]` LockButton | **按下搖桿**鎖定附近的敵方武將,再按一次解除(`1` = 按下右搖桿 R3、`2` = 按下左搖桿 L3,XInput 手把) |
+| `[Target]` SwitchInput | 鎖定中按住防禦(L1)並把搖桿往下撥,切換到下一個對手(`1` = 左搖桿、`2` = 右搖桿) |
+| `[Target]` FaceTarget / FaceTargetAI / LockCamera | 持續面向目標(只在防禦中 / 一律 / 只在攻擊・防禦時)。敵我 AI 也會面向對手。讓鏡頭轉向目標、仰望被打上空的目標(`LockCamera`)。與對手幾乎重疊時不調整方向(`FaceMinDistance`,防止原地高速旋轉) |
+| `[Target]` DoubleTapGuard | 舊的操作:按兩下防禦(L1)鎖定。因連續受身會解除鎖定,現在設為 `0`(不使用) |
 
 ### 道具・武器
 
 | 區段 | 說明 |
 |---|---|
-| `[Drop]` | 爭霸模式的戰場上士兵也會掉落道具(`ConquestDrop`)、掉落機率(`DropChance`)、部隊所有人都會抽選(`AllMembers`) |
+| `[Drop]` | 爭霸模式的戰場上士兵也會掉落道具(`ConquestDrop`)、掉落機率(`DropChance`)、部隊所有人都會抽選(`AllMembers`)。武將掉落武器的機率(泛用 `WeaponDropChance` / 專屬 `UniqueWeaponDropChance`)、爭霸中也掉落武器(`ConquestWeapon`)、任何擊倒方式都掉落(`WeaponDropAnyKill`) |
 | `[BonusItem]` | 特典道具的數值:真・朱雀翼 / 真・白虎牙 / 真・玄武甲、步光之劍、魚鱗甲・干將 |
-| `[Item]` | 無雙量表最多 4 條(`MusouBarMax`,測試中)。裝備定風珠時隨時能按 L1 受身(`UkemiAnytime`) |
+| `[Item]` | 無雙量表最多 4 條(`MusouBarMax`,測試中)。裝備定風珠時隨時能按 L1 受身(`UkemiAnytime`)。在沒有受身入口的被打動作(大幅被打飛・被打上空)加入定風珠的受身(`UkemiAddActions`) |
 | `[ItemParam]` | 直接改寫裝備道具・特典道具的效果數值(進階使用者) |
 
 ### 畫面
@@ -128,6 +140,7 @@ DLL 會讀取 `Launch.exe` 的建置時間戳記,自動使用對應版本的位�
 | `[Map]` | 在地圖切換中加入「隱藏」,周邊地圖的位置與大小 |
 | `[AllyHP]` | 在畫面左側顯示我方武將的名字與 HP(F9 切換)。也可以在最上方顯示自己本陣的耐久力(`ShowCamp`) |
 | `[Hud]` | 移動畫面元件(自己的量表・指令框・K.O.COUNT・地圖・戰況量表・連擊數・敵方武將的量表・據點耐久力框)的位置。在畫面下方顯示強化(道具・秘計)的剩餘時間(`BuffTime`)。以文字顯示無雙量表的條數與 HP 數值(`PlayerInfo`,F9)。讓自己與敵方武將的 HP 量表超過最大 HP 1000 繼續延長(`HpBar…` / `TargetBar…`) |
+| `[Hud]` EnemyStratagemCountOffset | 移動敵方大規模秘計發動前倒數數字的位置 |
 | `[Camera]` | 一般時・防禦時鏡頭的距離與角度(FOV) |
 | `[Camera]` WallCollision | 關閉鏡頭對牆壁・設置物的碰撞(靠牆時鏡頭也不會停住) |
 | `[Hud]` TargetHP / TargetLevel / PlayerInfoLevel | 顯示鎖定中敵方武將的 HP 數值・Lv,以及自己的 Lv |
@@ -159,7 +172,10 @@ DLL 會讀取 `Launch.exe` 的建置時間戳記,自動使用對應版本的位�
 | `[Conquest]` HideDamageForecast | 不顯示地區資訊的「損害預測」(損壞度設為隨機時使用) |
 | `[Conquest]` AllyGrowth / EnemyGrowth | 自己以外武將(本國 / 其他國家・在野)的功績增加倍率 |
 | `[Conquest]` FatigueAdd / FatigueMul / FatigueStat / FatigueStat2 | 從戰場回來時增加的疲勞量,以及疲勞造成能力下降的 % |
-| `[Conquest]` StageMap | 替換爭霸地區的戰場 |
+| `[Conquest]` StageMap | 替換爭霸地區的戰場。寫成 `7:29|144|151@50` 這樣可從多個候補中選擇,`@` 後面是替換的機率(%)。也能使用追加地圖 |
+| `[Conquest]` SameSexMarriage | 不論性別都能告白・結婚 |
+| `[Conquest]` FamilyExtra / FamilySpouseMax / FamilySwornMax / FamilyMark | 配偶・義兄弟的欄位滿了之後仍會出現告白・義兄弟請求(追加的家人由 Mod 依存檔記住,下野等時也會跟隨)。人數上限、名字前的記號 |
+| `[Conquest]` CompanionLvFix | 因背叛等跟隨而來的武將原本是 Lv 1,改為與玩家相同的 Lv |
 | `[AutoSave]` | 月份變更時(從戰場回來時也是)自動快速存檔,並在 `Savedata\ModAutoSave` 保留附日期時間的備份。`BlockSoftReset` 可以只在爭霸模式中、或一律阻止軟重置(Space + Delete / Start + Select) |
 | `[ConquestParam]` | 直接改寫爭霸的固定數值表(進階使用者) |
 
@@ -169,11 +185,21 @@ DLL 會讀取 `Launch.exe` 的建置時間戳記,自動使用對應版本的位�
 |---|---|
 | `[FreeMode]` Random… | 出擊武將的隨機是否包含 無雙武將 / 泛用武將 / 編輯武將 |
 | `[FreeMode]` RequestOfficer | 把委託戰固定的「旅團長」換成其他武將(試驗) |
-| `[FreeMode]` ExtraStages / StageMap / StageName… | 在戰場清單加入前作的許昌(護衛)・洛陽(暗殺)等地圖、替換地區的戰場、清單上的名稱 |
+| `[FreeMode]` ExtraStages / StageMap / StageName… | 在戰場清單加入前作的許昌(護衛)・洛陽(暗殺)與追加地圖、替換地區的戰場、清單中的名稱 |
+| `[FreeMode]` RandomStage | 隨機設定的戰場也包含追加的戰場 |
+
+### 追加地圖・連戰
+
+| 區段 | 說明 |
+|---|---|
+| `[FreeMode]` MapPort | 將真・三國無雙7 猛將傳等的 23 張地圖當作戰場 143〜165 遊玩(需要 `data\dlc\data` 的檔案)。名稱以 `StageName143` 等設定 |
+| `[Raid]` | **連戰(勝ち抜き)**:把自由模式突襲劇本清單中的「一蓮托生」改為戰場 165 的連戰。敵方武將一個一個出現,每打倒一人就變強。時間限制(`TimeLimit`)、打倒人數(`Count`)、特典點數。場上的敵將總是瞄準玩家(`ChasePlayer`)、`StatRankStepDefense=0` 不提升防禦力 |
+| `[StageRule]` | 在狹窄的地圖(164)讓武將不回本陣而持續進攻、再出擊秒數等(見「AI・戰場」) |
+| `[Sound]` UnlockBgm / `[BgmTable]` | 讓有資料卻無法選擇的曲子能在戰場・爭霸的選曲中使用。`[BgmTable]` 改寫曲目表(進階;自行準備 `RES\B00ddd.bin` 時) |
 
 隨附的 `version.ini` 是作者實際遊玩時的設定(開啟了許多功能)。把數值改回說明中寫的原始值,該部分就會恢復原狀。
 
-**目前無法使用的項目:** `[Drop]` `WeaponDropChance`、`[Display]` `Width` / `Height`、`[Debug]` 的調查用項目(`DumpText` / `DemoSeconds` / `WatchResetKey` 以外)、`[StratagemAI]` `Use`(暫緩中)、`[Camera]` `TerrainCollision`、`[EnemyPower]` 的 `…Difficulty` / `…AiRow`。ini 中也標有「These don't work now」。請不要更改這些數值。
+**目前無法使用的項目:** `[Display]` `Width` / `Height`、`[Debug]` 的調查用項目(`DumpText` / `DemoSeconds` / `WatchResetKey` 以外,包含 `OnlineJoinTest` / `OnlineHostTest`)、`[StratagemAI]` `Use`(暫緩中)、`[Camera]` `TerrainCollision`、`[EnemyPower]` 的 `…Difficulty` / `…AiRow`、`[Mod]` `LoadTableSize` 大於 90(會當機)。ini 中也標有「These don't work now」。請不要更改這些數值。
 
 ## 記錄檔
 
