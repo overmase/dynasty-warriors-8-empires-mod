@@ -1,7 +1,7 @@
 # 真・三國無双7 Empires mod(dinput8.dll)
 
 .exe側で動くmodは別々になりこちらに移行しました　https://github.com/overmase/dynasty-warriors-8-empires-AI-mod
-357E Editorで作られたmodもあります、これは.exeで使うため,このmodのDLLと一緒に併用できます
+357E Editorで作られたmodもあります、これは.exeで使うため,このmodのDLLと一緒に併用できます　このmodと両方入れて遊ぶと大分カオスになります おすすめです
 
 **日本語** | [English](README.md) | [繁體中文](README.zh-TW.md)
 
