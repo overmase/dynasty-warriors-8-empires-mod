@@ -37,8 +37,9 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdarg.h>
+#include <ctype.h>
 
-#define MOD_VERSION "2026-12-12 (390)"
+#define MOD_VERSION "2027-01-01 (507)"
 #define JP_TIMESTAMP 0x56CEA82Cu
 #define EN_TIMESTAMP 0x56CE9E3Fu   /* 英語版 Launch.exe(2026-10-26 ユーザー提供の物で確認) */
 #define CN_TIMESTAMP 0x56CEAB10u   /* 中国語版(繁体字)Launch.exe(2026-10-26 ユーザー提供の物で確認) */
@@ -58,6 +59,7 @@ PROXY_LIST(DECL_PFN)
 
 static HMODULE g_self, g_real;
 static char g_dir[MAX_PATH];
+static char g_ini[MAX_PATH];
 static CRITICAL_SECTION g_proxyLock;
 static volatile LONG g_proxyResolved;
 
@@ -195,6 +197,9 @@ extern DWORD abGrpIdx, abGrpCount, R_abGrp;
 extern BYTE hk_abMem[], hk_abGpos[];
 extern DWORD abDetourOn, abExtraLo, abMaskLo, abMaskHi; extern float abDetourAdd;
 extern BYTE hk_abNoInst[]; extern DWORD R_abNoInst, abNoInstCount;
+static int tpOn;   /* (504) */
+DWORD uiAct[150], uiActT[150]; static DWORD idKeepAtk, npKeepAtk;   /* (505) AI の武将の今の動作(攻撃中は 相手を選び直させない) */
+static int ui_attacking(DWORD i) { return i < 150 && uiActT[i] && GetTickCount() - uiActT[i] < 1000 && uiAct[i] >= 400 && uiAct[i] < 3000; }
 static int sdOn; static DWORD sdClear[2], sdNear;   /* (262) [AITarget] SkipDeadTarget */
 extern DWORD camObj, camHits, R_camObj; extern BYTE hk_camObj[];   /* (262) */
 extern DWORD R_mp; extern BYTE hk_mp[];   /* (274) */
@@ -225,6 +230,8 @@ extern DWORD R_bgmTest, R_bgmDlc; extern BYTE hk_bgmTest[], hk_bgmDlc[];   /* (3
 static int bgmUnlock, bgmUnlockDlc; static DWORD bgmHit; static BYTE bgmLogged[0x352 / 8 + 1];
 extern DWORD R_bgmApply, P_bgmIdx; extern BYTE hk_bgmApply[];   /* (339) */
 extern DWORD R_bgmRes, L_bgmRes; extern BYTE hk_bgmRes[];   /* (340) */
+extern DWORD R_bgNm0, R_bgNm1, L_bgNm0, L_bgNm1; extern BYTE hk_bgNm0[], hk_bgNm1[]; int __cdecl bgm_nameOv(DWORD song, DWORD kind);   /* (423) */
+extern DWORD R_bgTab, R_bgStr, L_bgTabNo, L_bgTabCat, L_bgStrNo, P_bgmAvail, bgTabR, P_bgPlayFn, L_bgBatAdd, R_bgBat; extern BYTE hk_bgTab[], hk_bgStr[], hk_bgBat[];   /* (420) */
 static short bgmSet[0x352][4]; static BYTE bgmCustom[0x352]; static int bgmSetN;   /* (340) [BgmTable] 曲=ファイル,分類,戦場,番号 */
 static DWORD bgmResHit;
 static DWORD rdw(DWORD a);
@@ -263,6 +270,9 @@ int __cdecl bgm_res(DWORD id, DWORD file)
 }
 static void bgm_load(void);
 void __cdecl bgm_apply(DWORD mgr);
+static void br_load(void);   /* (420) */
+void br_lenTick(void);   /* (421) */
+static int bmrN;
 extern DWORD vsChg; DWORD virtStage;   /* (334) 仮の枠で遊んでいる本当の戦場(150〜169)、0 = 無し */
 static DWORD mapObjSkip;
 void __cdecl map_obj_skip(DWORD used) { mapObjSkip++; if (mapObjSkip == 1 || mapObjSkip % 100 == 0) mod_log("[マップの移植] (328) マップの物の枠がいっぱいなので 飛ばした %lu 個(枠 %lu / 上限 %lu)", mapObjSkip, used, mapObjLimit); }
@@ -278,13 +288,14 @@ extern DWORD R_camLos, camLosCall, camLosHit; extern BYTE hk_camLos[];   /* (269
 extern DWORD L_6DB480; extern DWORD R_saSeen, R_saUsed, saSeen[0x80], saUsed[0x80]; extern BYTE hk_saSeen[], hk_saUsed[]; static int saProbe;   /* (271) */
 extern BYTE hk_stSelf[], stSelfEx[0x70]; extern DWORD R_stSelf, L_794BDF, stSelfCnt; static int stSelfOn;   /* (387) */
 extern DWORD R_sm, smTab[0x70], smCnt, R_txt, txtObj, txtHit; extern BYTE hk_sm[], hk_txt[]; static int smOn, txtN; static void load_text(void);   /* (270) */ extern BYTE hk_camCol1[], hk_camCol2[]; static int camColCfg = 1;   /* (265) [Camera] WallCollision */
+static int cpHoldOn; static float cpHoldDead = 0.01f; static float cpPull = 1.0f, cpPullSt = -0.45f; static int cpReturn = 1, cpAir, cpAirDelay = 150; static float cpAirTilt = -0.8f, cpAirSpd = 8; static void cp_tick(void);   /* (424) */
 static int afOnCfg; static float afRange; static DWORD afCoolMs, afCoolMs2; static int afAiOn[2]; static DWORD afAiCoolMs, afAiCoolMs2, afAiDelay[2];   /* (360) 間隔の範囲・押すまでの遅れ */   /* (261) [0] 味方 / [1] 敵 */
 extern DWORD abSwLo, L_6E7890, L_7072B0; extern int __cdecl call_eax1(DWORD fn, DWORD eax); extern int __cdecl call_esi1(DWORD fn, DWORD esi, DWORD arg);   /* (260) */
 extern BYTE hk_abStrat[], hk_abStratInst[]; extern DWORD R_abStrat, R_abStratInst, abStratOn, abInstOff, abPlF, abStratCnt, abInstSkip;   /* (258) */
 extern BYTE hk_execGate[], hk_execRoll[]; extern DWORD R_execGate, R_execRoll, execCount, execHits, execLast, execGateOff, L_9D0D5C; extern int execPct;
 extern BYTE hk_deathThr[], hk_deathRoll[]; extern DWORD R_deathThr, R_deathRoll, deathRolls, deathHits, deathLast, deathRolls2, deathHits2, deathSpared; extern int deathThr, deathChance;
 extern BYTE hk_rsAll[], hk_rsGold[], hk_rsTroop[], hk_rsSupply[], hk_income[]; extern DWORD R_rsAll, R_rsGold, R_rsTroop, R_rsSupply, R_income;
-extern BYTE hk_expBattle[], hk_expRequest[], hk_expOtherB[], hk_expOtherA[], hk_expCalc[], hk_growMonth[], hk_armyProbe[], hk_freePool[], hk_fsCommit[], hk_fsCommit2[]; extern DWORD R_fsCommit2, R_expBattle, R_expRequest, R_expOtherB, R_expOtherA, R_expCalc, R_growMonth, R_armyProbe, R_freePool, R_fsCommit, fsCommitCnt; extern LONG fsStageV, fsMap[24]; extern BYTE hk_landSel[], fsExtra[180], hk_landName[]; extern DWORD R_landSel, fsExtraCnt, R_landName; extern BYTE hk_fatigue[], hk_situ[], hk_situB[], hk_fatTier[], hk_escSize[], hk_agA[], hk_agB[], hk_agC[]; extern DWORD R_fatigue, R_situ, R_situB, R_fatTier, R_escSize, R_agA, R_agB, R_agC; static int agPct[3], demoSec; static double escMul[3] = {1, 1, 1}; static int escLimit = 80; static double situR[2]; extern LONG fatFix; extern float fatMul; static int dpOn, rsOn = 1, pdOn, dtOn, tsOn, ftOn; static DWORD g_imageSize; extern BYTE hk_atkProbe[]; extern DWORD R_atkProbe; static int apOn; static double acW = 1.0, acH = 1.0; extern BYTE hk_cqStage1[], hk_cqStage2[]; extern DWORD R_cqStage1, R_cqStage2; static LONG cqMap[24]; static int cqMapN, bpOn, cqPct[24]; static DWORD cqKey[24], cqDec[24], cqRoll[24][2]; static int rgPct[8], rgRange = 600, rgMs = 700, rgOn; extern BYTE hk_tbProbe[]; extern DWORD R_tbProbe; static int tbOn; static DWORD tbLog[16][4], tbN; DWORD beT[3][21]; static int beOn[3]; double beHpCap = 1000.0; static int dlMode; static int bqOn, bqRange = 2000; static int rfPct[2], rfComboMs = 2500, rfComboRange = 300; static int ukFaceMs = 1000, aeGapMs = 2000, ukFaceMsPl; static int lcAirH = 150; static int lcOn, lcMin = 200, mpOn, ssmOn, gxMs[2], gxBreakMs = 1500; static double lcSpeed = 0.15, lcUp = 0.7; static double turnMul = 1.0; double turnK[3] = {0.008726646192371845, 0.1745329201221466, 0.0872664600610733}; static int ukFace, aeMs, aeMusou = 1, aePlayer; static int gmSide, gmBack, gmMs = 1500; static int usJumpIv = 300, usFwdMs, msKeep, hzMs, hzRange = 600, hzGuard, hzHits, hzRetreatMs; static int usAtk, ciMs = 0, ciRange = 400, ciPct[5], ghMs[2], mcReach = 1; static int wpnOn, wpnTier = 3; static void wpn_build(void); static int fatPct[5] = {-1, -1, -1, -1, -1}; extern DWORD fatCnt; static int gwMode;
+extern BYTE hk_expBattle[], hk_expRequest[], hk_expOtherB[], hk_expOtherA[], hk_expCalc[], hk_growMonth[], hk_armyProbe[], hk_freePool[], hk_fsCommit[], hk_fsCommit2[]; extern DWORD R_fsCommit2, R_expBattle, R_expRequest, R_expOtherB, R_expOtherA, R_expCalc, R_growMonth, R_armyProbe, R_freePool, R_fsCommit, fsCommitCnt; extern LONG fsStageV, fsMap[24]; extern BYTE hk_landSel[], fsExtra[180], hk_landName[]; extern DWORD R_landSel, fsExtraCnt, R_landName; extern BYTE hk_fatigue[], hk_situ[], hk_situB[], hk_fatTier[], hk_escSize[], hk_agA[], hk_agB[], hk_agC[]; extern DWORD R_fatigue, R_situ, R_situB, R_fatTier, R_escSize, R_agA, R_agB, R_agC; static int agPct[3], demoSec; static double escMul[3] = {1, 1, 1}; static int escLimit = 80; static double situR[2]; extern LONG fatFix; extern float fatMul; static int dpOn, rsOn = 1, pdOn, dtOn, tsOn, ftOn; static DWORD g_imageSize; extern BYTE hk_atkProbe[]; extern DWORD R_atkProbe; static int apOn; static double acW = 1.0, acH = 1.0; extern BYTE hk_cqStage1[], hk_cqStage2[]; extern DWORD R_cqStage1, R_cqStage2; static LONG cqMap[24]; static int cqMapN, bpOn, cqPct[24]; static DWORD cqKey[24], cqDec[24], cqRoll[24][2]; static int rgPct[8], rgRange = 600, rgMs = 700, rgOn; extern BYTE hk_tbProbe[]; extern DWORD R_tbProbe; static int tbOn; static DWORD tbLog[16][4], tbN; DWORD beT[3][21]; static int beOn[3]; double beHpCap = 1000.0; static int dlMode; static int bqOn, bqRange = 2000; static int rfPct[2], rfComboMs = 2500, rfComboRange = 300; static int ukFaceMs = 1000, aeGapMs = 2000, ukFaceMsPl; static int lcAirH = 150; static int lcOn, lcMin = 200, mpOn, ssmOn, gxMs[2], gxBreakMs = 1500; static double lcSpeed = 0.15, lcUp = 0.7; static double turnMul = 1.0; double turnK[3] = {0.008726646192371845, 0.1745329201221466, 0.0872664600610733}; static int ukFace, aeMs, aeMusou = 1, aePlayer; static int gmSide, gmBack, gmMs = 1500; static int usJumpIv = 300, usFwdMs, msKeep, hzMs, hzRange = 600, hzGuard, hzHits, hzRetreatMs; static int usAtk, ciMs = 0, ciRange = 400, ciPct[5], ghMs[2], mcReach = 1; static int wpnOn, wpnTier = 3, wpnTierHi = 3, fxwOn[2], fwRank[2] = {4, 4}, eqProbe, ieMode = 1, ieN, csOn = 1, csProbe, ieScanCfg, ieCarry = 1; static BYTE ieItem[6]; static void wpn_build(void), mv_load(void), pu_load(void); static int mvOn, mvProbe; static int fatPct[5] = {-1, -1, -1, -1, -1}; extern DWORD fatCnt; static int gwMode;
 static char fsName[180][64];   /* (180) 足したマップの名前(ゲームの文字の形) */
 const char *__cdecl stage_name(int st, const char *def) { return (st >= 0 && st < 180 && fsExtra[st] && fsName[st][0]) ? fsName[st] : def; }
 /* (327) マップの名前 +5ADB60(eax = マップ、140〜179 は DLC の名前の表)の入口。足した戦場(ExtraStages)で名前が有れば その名前、無ければ 0 */
@@ -344,6 +355,589 @@ static DWORD rs_own(int *country);
 static BYTE xp_hooked[0x837];          /* (165) 倍率を掛けた武将の印(調べ用) */
 static double lsMargin = 1000; static float lsNear = -1; static int dpProbe;   /* (356) */
 static int mpProbe; static DWORD mpLo, mpHi;   /* (360) */
+static int stOn, stWhen = 7, stMotion = 867, stDir = -1, stNoStick = -1; static void st_frame(void);   /* (429) [Step] */
+static DWORD stHoldM, stHoldT; static int stDirNow;
+DWORD stNoHitOn; static DWORD stNH, stNHM, stNHT, stNHSeen, stNHCnt, stAirCnt[3], stCool = 250, stLastFire; static float stGroundY, stAirH = 60.0f; static DWORD stGroundT; static int stNoHit = 1;   /* (434) */   /* (433) 先に宣言(mv_rate で使う) */
+static int stHoldMs = 400; static float stSpd[4] = {1.0f, 1.0f, 1.0f, 1.0f}; static BYTE stTpl[4][32]; static int stTplOk[4]; static DWORD stSpdCnt, stTplUse;   /* (433) */ static int stLR = 1, stMot[4] = {867, 14, 15, 16}, stPush = 1, stDist = 400, stMs = 250, stFace = 1;   /* (430) 前・後ろ・左・右の動作、自分で動かす距離・時間、ターゲットを向く */
+static int mdOn; static void md_probe(DWORD obj, DWORD a40, DWORD act);   /* (438) */
+extern BYTE hk_fl0[]; extern DWORD R_fl0; extern BYTE hk_fl1[]; extern DWORD R_fl1; extern BYTE hk_fl2[]; extern DWORD R_fl2; extern BYTE hk_fl3[]; extern DWORD R_fl3; extern BYTE hk_fl4[]; extern DWORD R_fl4; extern BYTE hk_fl5[]; extern DWORD R_fl5; extern BYTE hk_fl6[]; extern DWORD R_fl6; extern BYTE hk_fl7[]; extern DWORD R_fl7; extern BYTE hk_fl8[]; extern DWORD R_fl8; extern BYTE hk_fl9[]; extern DWORD R_fl9; extern BYTE hk_fl10[]; extern DWORD R_fl10; extern BYTE hk_fl11[]; extern DWORD R_fl11; 
+/* (460) [Debug] EditList=1: エディットの部品の一覧の確かめの関数 12 個(+7B1090〜+7B1340、(値, 性別) → 選べるか)の入口で、呼ばれた数・値の範囲・性別・呼び出し元を mod_status に */
+static struct { DWORD n, vmin, vmax, g0, g1, ret[8][3]; int nr; } flTab[12];
+/* (462) [Edit] CrossGender=1: エディットの一覧(+5BEAE0 で 元の値の配列 [+4]・数 [+0x10] を 確かめの関数 [+0x30] で選んで [+8] に並べる)の
+   元の配列を DLL の大きい配列に差し替え、後ろに 数 + 異性の値 を足す。確かめの関数では (値 − 数, 異性) で調べる。
+   見た目は +807C60(ce_map)で 種類の数より大きい値を 異性の部品として引く。対象: 髪 +7B1340・装飾1 +7B1160・装飾2 +7B1120 */
+static DWORD clN[12], clHit[12]; DWORD tgSkip; static int clOn, flOn;
+/* (506) [Edit] CrossArmor=1: 防具(枠 5〜9)の異性の物を 値 128〜195(AR_OFS + 異性の値 0〜67)に置く。防具の値は 0〜199(男 0〜65・女 0〜67、68〜199 は DLC の枠で 使われているのは 68〜80 ほど)。
+   一覧(+7B1090 の確かめ)・値を返す所(+0019E0 の DLC の確かめを飛ばす)・見た目の表(+807C60 / +808160)で (値 − 128, 異性) に */
+#define AR_OFS 128
+extern void ov_warnLines(const WCHAR *const *t, int n, int ms); extern int mod_lang(void);
+/* (507) [Edit] BlockUpload=1: エディットの アップロード(+7EE570 = CTusManager: SteamRemoteStorage の FileWrite → FileShare。呼び出し元 3 つ: 種類 5 シナリオ +4D52BD・4 武将 +52C4C1・3 軍 +53044D)を
+   mod が入っている間は止める(−1 を返す = ゲームの「失敗」の表示)。mod で作った武将を mod の無い人が落として 落ちる・壊れるのを防ぐ。ダウンロードはそのまま */
+static int upBlock = 1; static DWORD upBlockCnt[3];
+void __cdecl up_block(DWORD kind)
+{
+    static const char *ja[2] = {"【mod】エディットのアップロードは この mod では止めています", "(mod で作った武将を mod の無い人が使うと ゲームが落ちることがあるため。[Edit] BlockUpload)"};
+    static const char *en[2] = {"[mod] Edit data upload is blocked by this mod", "(officers made with the mod can crash players without it. [Edit] BlockUpload)"};
+    static const char *zh[2] = {"【mod】本 mod 已停用編輯資料的上傳", "(用 mod 製作的武將在沒有 mod 的玩家那裡可能會當機。[Edit] BlockUpload)"};
+    const char **t; WCHAR w[2][160]; const WCHAR *q[2]; int i;
+    if (kind >= 3 && kind <= 5) upBlockCnt[kind - 3]++;
+    mod_log("[アップロードを止めた] (507) 種類 %lu(3 軍 / 4 武将 / 5 シナリオ)", kind);
+    t = mod_lang() == 1 ? en : mod_lang() == 2 ? zh : ja;
+    for (i = 0; i < 2; i++) { if (MultiByteToWideChar(CP_UTF8, 0, t[i], -1, w[i], 160) <= 0) w[i][0] = 0; w[i][159] = 0; q[i] = w[i]; }
+    ov_warnLines(q, 2, 8000);
+}
+#define AR_N 68
+DWORD arOn; static DWORD arHitL, arHitCe[5], arHitCm[5]; extern DWORD arGetCnt;
+typedef struct { DWORD obj, n, m, k, src[512], out[512], bits[4][16]; DWORD builds; int own, ext; } ClRec;
+static ClRec clRec[12]; static int clRecN; static DWORD clSeen, clSkip;
+static const DWORD clFn[12] = {0x7B1090, 0x7B10F0, 0x7B1120, 0x7B1160, 0x7B11A0, 0x7B11D0, 0x7B1200, 0x7B1240, 0x7B1280, 0x7B12C0, 0x7B1300, 0x7B1340};
+static const BYTE clStart[12] = {0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0};   /* 装飾は 0 = 無し なので異性の 0 は足さない */
+static DWORD clMask = 0xDCC;   /* (470) 装飾2・装飾1・髪 + 枠 3(7B1200)・枠 2(7B1240)・枠 1(7B1280)・輪郭 枠 0(7B1300)。髭・化粧(7B11A0 / 7B11D0)は しない */ static int clMax = 200, clLabel = 200;
+/* (476) エディット画面に入った時の注意(一覧を作った時 / 体型のバーの画面。30 秒あいたら もう一度) */
+extern void ov_warnLines(const WCHAR *const *t, int n, int ms); extern int mod_lang(void);
+static int edWarnOn = 1; static DWORD edWarnT;
+void ed_warn(void)
+{
+    static const char *ja[4] = {"【注意】この mod で 体型の段を広げた値・異性の部品を付けて保存した武将は",
+        "mod 無しで読み込むと ゲームが落ちます(mod 無しでは 消すこともできません)",
+        "mod を外す前に 武将エディタ(DW8E_EditBushouEditor.pyw v1.13) の「mod で広げた値」で 直すか消してください",
+        "異性の部品を使う時は 輪郭・目・鼻・口も その性別にそろえてください(髪がずれ 顔が崩れます)"};
+    static const char *en[4] = {"[Caution] Officers saved with extended body steps or opposite-gender parts from this mod",
+        "crash the game when loaded without the mod (they cannot even be deleted without it).",
+        "Before removing the mod, fix or delete them with the officer editor (DW8E_EditBushouEditor.pyw v1.13) (\"mod values\").",
+        "When using opposite-gender parts, match the contour, eyes, nose and mouth too (or hair shifts and the face breaks)."};
+    static const char *zh[4] = {"【注意】用本 mod 擴大體型段數或裝上異性部件後儲存的武將,",
+        "在沒有 mod 時讀取會使遊戲當機(沒有 mod 時也無法刪除)。",
+        "移除 mod 前,請用武將編輯器(DW8E_EditBushouEditor.pyw v1.13) 的「mod 擴大的值」修正或刪除。",
+        "使用異性部件時,輪廓・眼・鼻・口也請統一為該性別(否則頭髮會偏移、臉會變形)。"};
+    const char **s; WCHAR w[4][160]; const WCHAR *p[4]; int i; DWORD now = GetTickCount();
+    if (!edWarnOn) return;
+    if (edWarnT && now - edWarnT < 30000) { edWarnT = now; return; }
+    edWarnT = now;
+    s = mod_lang() == 1 ? en : mod_lang() == 2 ? zh : ja;
+    for (i = 0; i < 4; i++) { if (MultiByteToWideChar(CP_UTF8, 0, s[i], -1, w[i], 160) <= 0) w[i][0] = 0; w[i][159] = 0; p[i] = w[i]; }
+    ov_warnLines(p, 4, 15000);
+}
+void __cdecl cl_pre(DWORD obj)
+{
+    DWORD cond, e0, fn, n; int k, i, j, w; ClRec *r = NULL;
+    if (!clOn || IsBadReadPtr((void *)obj, 0x50)) return;
+    cond = *(DWORD *)(obj + 0x30);
+    if (!cond || IsBadReadPtr((void *)cond, 0x48) || *(BYTE *)(cond + 0x44) == 0) return;
+    e0 = *(DWORD *)(cond + 4);
+    if (!e0 || IsBadReadPtr((void *)e0, 0x18)) return;
+    fn = *(DWORD *)(e0 + 4) - g_base;
+    for (k = 0; k < 12; k++) if (clFn[k] == fn) break;
+    if (k == 12) return;
+    clSeen++;
+    ed_warn();   /* (477) エディットの部品の一覧だけ(前は 全部の一覧で出ていた) */
+    if (!((clMask >> k) & 1)) return;
+    for (i = 0; i < clRecN; i++) if (clRec[i].obj == obj) { r = &clRec[i]; break; }
+    if (r && *(DWORD *)(obj + 4) == (DWORD)r->src && *(DWORD *)(obj + 8) == (DWORD)r->out) { clN[k] = r->n; r->builds++; return; }
+    n = *(DWORD *)(obj + 0x10);
+    if (n == 0 || n > 250) { clSkip++; return; }
+    if (!r) { if (clRecN >= 12) { clSkip++; return; } r = &clRec[clRecN++]; }
+    memset(r, 0, sizeof(*r)); r->obj = obj; r->n = n; r->k = k;
+    {   DWORD *s = (DWORD *)*(DWORD *)(obj + 4), *o = (DWORD *)*(DWORD *)(obj + 8);
+        if (IsBadReadPtr(s, n * 4) || IsBadReadPtr(o, n * 4)) { clSkip++; r->obj = 0; return; }
+        for (i = 0; i < (int)n; i++) { r->src[i] = s[i]; r->out[i] = o[i]; }
+    }
+    j = (int)n;
+    {   /* (465) 一覧に出る数が clMax(既定 198)を超えると 画面が落ちる(髪 208 個で 199 番目)ので、確かめの物(+79FC10)を先に呼んで 通る物だけ・数まで足す */
+        typedef BYTE (__stdcall *CondF)(DWORD, DWORD);
+        CondF cf = (CondF)(g_base + 0x79FC10); int own = 0, ext = 0;
+        clN[k] = n;
+        for (i = 0; i < (int)n; i++) if (cf(cond, r->src[i])) own++;
+        for (i = clStart[k]; i < (int)n && j < 512 && own + ext < clMax && (int)(n + i) < clLabel; i++) if (cf(cond, n + i))   /* (469) 「タイプ」の文字は 値 + 1 で 200 まで → 値 200 以上は足さない */
+             { r->src[j++] = n + i; ext++; }
+        r->own = own; r->ext = ext;
+    }
+    r->m = j;
+    for (w = 0; w < 4; w++) {   /* +0x3C / +0x40 / +0x44 / +0x48 の印(元の値の番号ごとの bit) */
+        DWORD *b = (DWORD *)*(DWORD *)(obj + 0x3C + w * 4);
+        if (b && !IsBadReadPtr(b, ((n + 31) / 32) * 4)) for (i = 0; i < (int)((n + 31) / 32); i++) r->bits[w][i] = b[i];
+        if (n % 32) r->bits[w][n / 32] &= (1u << (n % 32)) - 1;
+    }
+    *(DWORD *)(obj + 4) = (DWORD)r->src; *(DWORD *)(obj + 8) = (DWORD)r->out;
+    for (w = 0; w < 4; w++) *(DWORD *)(obj + 0x3C + w * 4) = (DWORD)r->bits[w];
+    *(DWORD *)(obj + 0x10) = r->m;
+    clN[k] = n; r->builds = 1;
+    mod_log("[エディットの一覧に異性の部品] (465) 一覧 %08lX(確かめ +%06lX)元 %lu → %lu 個(出る見込み 自分 %d + 異性 %d)、配列 %08lX / %08lX", obj, fn, n, r->m, r->own, r->ext, (DWORD)r->src, (DWORD)r->out);
+}
+/* (468) +5BEBBD(並べた数を [edi+0x24] に入れる所)で 差し替えた一覧なら clMax(既定 200 = 「タイプ」の番号の文字が 200 まで)で止める */
+static DWORD clCut;
+DWORD __cdecl cl_post(DWORD obj, DWORD cnt)
+{
+    int i;
+    if (!clOn || (int)cnt <= clMax) return cnt;
+    for (i = 0; i < clRecN; i++) if (clRec[i].obj == obj && *(DWORD *)(obj + 4) == (DWORD)clRec[i].src) { clCut++; return (DWORD)clMax; }
+    return cnt;
+}
+static void cl_status(FILE *f)
+{
+    int i; static const char *nm[12] = {"防具", "7B10F0(+0x40)", "装飾2", "装飾1", "枠13", "枠12", "枠3", "枠2", "枠1", "7B12C0(+0x3E)", "輪郭(枠0)", "髪"};
+    if (!clOn) return;
+    fprintf(f, "[エディットの一覧に異性の部品] (462) 一覧を見た %lu 回、飛ばした %lu。", clSeen, clSkip);
+    for (i = 0; i < clRecN; i++) fprintf(f, " %s: 元 %lu → %lu 個(出る 自分 %d + 異性 %d、作った %lu 回、異性で確かめた %lu 回)", nm[clRec[i].k], clRec[i].n, clRec[i].m, clRec[i].own, clRec[i].ext, clRec[i].builds, clHit[clRec[i].k]);
+    fprintf(f, " / (465) 絵の読み込みで 見つからず飛ばした %lu 回 / (468) 数を %d で止めた %lu 回", tgSkip, clMax, clCut);
+    if (upBlock) fprintf(f, " / (507) アップロードを止めた 軍 %lu・武将 %lu・シナリオ %lu", upBlockCnt[0], upBlockCnt[1], upBlockCnt[2]);
+    if (arOn) fprintf(f, " / (506) 防具の異性: 一覧で確かめた %lu 回・値を返した %lu 回・表 807 %lu/%lu/%lu/%lu/%lu・808 %lu/%lu/%lu/%lu/%lu", arHitL, arGetCnt, arHitCe[0], arHitCe[1], arHitCe[2], arHitCe[3], arHitCe[4], arHitCm[0], arHitCm[1], arHitCm[2], arHitCm[3], arHitCm[4]);
+    fprintf(f, "\r\n");
+}
+static DWORD fl_isRet(DWORD r)   /* (461) 呼び出しの次の番地らしいか(E8 rel32 / FF 15 / FF D0-D7 / FF 50-57 xx / FF 90-97 xxxxxxxx) */
+{
+    const BYTE *p;
+    if (r < g_base + 0x1006 || r >= g_base + 0x81E000) return 0;
+    p = (const BYTE *)r;
+    if (p[-5] == 0xE8) return 1;
+    if (p[-6] == 0xFF && (p[-5] == 0x15 || (p[-5] >= 0x90 && p[-5] <= 0x97))) return 1;
+    if (p[-2] == 0xFF && p[-1] >= 0xD0 && p[-1] <= 0xD7) return 1;
+    if (p[-3] == 0xFF && p[-2] >= 0x50 && p[-2] <= 0x57) return 1;
+    return 0;
+}
+void __cdecl fl_note(int k, DWORD ret, DWORD v, DWORD g, DWORD *sp)
+{
+    int j, i, m = 0; DWORD r[3];
+    if (k < 0 || k >= 12) return;
+    if (k == 0 && arOn && v >= AR_OFS && v < AR_OFS + AR_N && g <= 1) { sp[1] = v - AR_OFS; sp[2] = g ? 0 : 1; arHitL++; }   /* (506) 防具の異性 */
+    else if (clN[k] && v >= clN[k] && v < clN[k] * 2) { sp[1] = v - clN[k]; sp[2] = g ? 0 : 1; clHit[k]++; }   /* (462) 一覧の後ろに足した異性の部品: (値 − 数, 異性) で確かめる */
+    if (!flOn) return;
+    if (!flTab[k].n || v < flTab[k].vmin) flTab[k].vmin = v;
+    if (v > flTab[k].vmax && v < 0x10000) flTab[k].vmax = v;
+    flTab[k].n++; if (g) flTab[k].g1++; else flTab[k].g0++;
+    r[0] = ret - g_base; r[1] = r[2] = 0; m = 1;
+    for (i = 3; i < 160 && m < 3; i++) if (fl_isRet(sp[i])) r[m++] = sp[i] - g_base;   /* (461) その上の呼び出し元も 2 つ */
+    for (j = 0; j < flTab[k].nr; j++) if (flTab[k].ret[j][0] == r[0] && flTab[k].ret[j][1] == r[1] && flTab[k].ret[j][2] == r[2]) return;
+    if (flTab[k].nr < 8) { memcpy(flTab[k].ret[flTab[k].nr], r, sizeof(r)); flTab[k].nr++; }
+}
+static void fl_status(FILE *f)
+{
+    static const DWORD ad[12] = {0x7B1090, 0x7B10F0, 0x7B1120, 0x7B1160, 0x7B11A0, 0x7B11D0, 0x7B1200, 0x7B1240, 0x7B1280, 0x7B12C0, 0x7B1300, 0x7B1340}; int k, j;
+    if (!flOn) return;
+    fprintf(f, "[エディットの一覧の調べ] (460) 確かめの関数: 呼ばれた数 値の範囲 性別0/1 呼び出し元\r\n");
+    for (k = 0; k < 12; k++) { fprintf(f, "  +%06lX: %lu 回 値 %lu〜%lu 性別 %lu/%lu 元:", ad[k], flTab[k].n, flTab[k].vmin, flTab[k].vmax, flTab[k].g0, flTab[k].g1);
+        for (j = 0; j < flTab[k].nr; j++) fprintf(f, " +%06lX<+%06lX<+%06lX", flTab[k].ret[j][0], flTab[k].ret[j][1], flTab[k].ret[j][2]); fprintf(f, "\r\n"); }
+}
+extern BYTE hk_ceLook[]; extern DWORD R_ceLook; extern BYTE hk_arGet[]; extern DWORD R_arGet, R_arRet, R_arBad; extern BYTE hk_upB3[], hk_upB4[], hk_upB5[]; extern DWORD R_upB3, R_upB4, R_upB5; extern BYTE hk_clPre[]; extern DWORD R_clPre; extern BYTE hk_cmLook[]; extern DWORD R_cmLook; extern BYTE hk_tgGuard[]; extern DWORD R_tgGuard; extern BYTE hk_peFix[]; extern DWORD R_peFix; extern BYTE hk_tsOk[]; extern DWORD R_tsOk; extern BYTE hk_clPost[]; extern DWORD R_clPost; extern BYTE hk_bdUi[], hk_bdSet[], hk_bdTH[], hk_bdH2[], hk_bdH3[], hk_bdHead[], hk_bdArm[], hk_bdWaist[], hk_bdChest[], hk_bdW2[]; extern DWORD R_bdUi, R_bdSet, R_bdTH, R_bdH2, R_bdH3, R_bdHead, R_bdArm, R_bdWaist, R_bdChest, R_bdW2;
+/* (458) [Edit] CrossGender=1: エディットの部品の定義の表(+807C60: [9C38A4]+0x6E202 の [性別][種類] × 16 バイト、+4 の word が 0 = 無し)で、
+   その性別の部品の数より大きい値を 異性の部品(値 − 数)として引く = 一覧の後ろに異性の部品が並ぶ見込み。CrossSlots = 入れ替える種類の bit(既定 頭の部品 0〜4・10〜13) */
+static int ceOn; static DWORD ceMask = 0x3C1F, ceBase, ceT; static int ceCnt[2][18]; static DWORD ceHit[18], ceMaxV[2][18], ceCall[18];
+static struct { DWORD ret, cat; } ceRet[24]; static int ceRetN;
+static const WORD ceOff[2][19] = {{0, 0x140, 0xCC0, 0x1380, 0x1A40, 0x29E0, 0x42E0, 0x5BE0, 0x74E0, 0x8DE0, 0xA6E0, 0xAFA0, 0xB860, 0xBEA0, 0xC4E0, 0xC760, 0xCB60, 0xCDE0, 0},
+    {0xA0, 0x700, 0x1020, 0x16E0, 0x2210, 0x3660, 0x4F60, 0x6860, 0x8160, 0x9A60, 0xAB40, 0xB400, 0xBB80, 0xC1C0, 0xC620, 0xC960, 0xCCA0, 0xCE80, 0}};
+static void ce_count(DWORD base)
+{
+    int g, c, i;
+    for (g = 0; g < 2; g++) for (c = 0; c < 18; c++) {
+        DWORD st = base + ceOff[g][c], en = base + (g == 0 ? ceOff[1][c] : (c < 17 ? ceOff[0][c + 1] : 0xCF20)), n = (en - st) / 16;
+        ceCnt[g][c] = 0;
+        if (IsBadReadPtr((void *)st, n * 16)) continue;
+        for (i = (int)n - 1; i >= 0; i--) if (*(volatile short *)(st + i * 16 + 4) != 0) { ceCnt[g][c] = i + 1; break; }
+    }
+}
+void __cdecl ce_map(DWORD base, DWORD *g, DWORD cat, DWORD *v, DWORD ret)
+{
+    DWORD now, gg, val;
+    if (!ceOn || cat >= 18 || !g || !v) return;
+    gg = *g; val = *v;
+    if (gg > 1) return;
+    ceCall[cat]++;
+    if (val > ceMaxV[gg][cat] && val < 0x8000) ceMaxV[gg][cat] = val;
+    if (arOn && cat >= 5 && cat <= 9 && val >= AR_OFS && val < AR_OFS + AR_N) { *v = val - AR_OFS; *g = gg ^ 1; arHitCe[cat - 5]++; return; }   /* (506) */
+    if (!((ceMask >> cat) & 1)) return;
+    now = GetTickCount();
+    if (base != ceBase || now - ceT > 3000) { ce_count(base); ceBase = base; ceT = now; }
+    if (cat < 14) {   /* (470) 枠 0〜13 は 部品の番号の幅で(一覧で足した 幅 + v) */
+        static const WORD w[14] = {10, 92, 92, 92, 125, 200, 200, 200, 200, 200, 70, 70, 50, 50};
+        if (val >= w[cat] && val < (DWORD)w[cat] * 2) { *v = val - w[cat]; *g = gg ^ 1; ceHit[cat]++;
+            {   int k; for (k = 0; k < ceRetN; k++) if (ceRet[k].ret == ret - g_base && ceRet[k].cat == cat) break;
+                if (k == ceRetN && ceRetN < 24) { ceRet[k].ret = ret - g_base; ceRet[k].cat = cat; ceRetN++; } } }
+    } else
+    if (ceCnt[gg][cat] > 0 && (int)val >= ceCnt[gg][cat] && (int)val < ceCnt[gg][cat] + ceCnt[gg ^ 1][cat]) {
+        *v = val - ceCnt[gg][cat]; *g = gg ^ 1; ceHit[cat]++;
+        {   int k; for (k = 0; k < ceRetN; k++) if (ceRet[k].ret == ret - g_base && ceRet[k].cat == cat) break;
+            if (k == ceRetN && ceRetN < 24) { ceRet[k].ret = ret - g_base; ceRet[k].cat = cat; ceRetN++; } }
+    }
+}
+/* (464) +808160(eax = 基準 [9C38A4]+0x57C1E、[esp+4] 性別・[esp+8] 枠・[esp+0xC] 値 → 0x1A バイトの行)= 見た目(モデル)の表。
+   枠の数(容量)以上の値は 異性の部品(値 − 数)として引く */
+static const WORD cmCap[14] = {10, 92, 92, 92, 125, 200, 200, 200, 200, 200, 70, 70, 50, 50};   /* (470) 異性の値の境目 = 部品の番号の幅(+80E9B0 の基準の差)。枠 2・3 は 表は 54 だが 一覧は 92(54〜91 は もとから表の外を読む)*/
+static DWORD cmCall[14], cmHit[14], cmMaxV[2][14];
+void __cdecl cm_map(DWORD *sp)
+{
+    DWORD g = sp[1], k = sp[2], v = sp[3];
+    if (!ceOn || g > 1 || k >= 14) return;
+    cmCall[k]++;
+    if (v < 0x8000 && v > cmMaxV[g][k]) cmMaxV[g][k] = v;
+    if (arOn && k >= 5 && k <= 9 && v >= AR_OFS && v < AR_OFS + AR_N) { sp[3] = v - AR_OFS; sp[1] = g ^ 1; arHitCm[k - 5]++; return; }   /* (506) */
+    if (!((ceMask >> k) & 1)) return;
+    if (v >= cmCap[k] && v < (DWORD)cmCap[k] * 2) { sp[3] = v - cmCap[k]; sp[1] = g ^ 1; cmHit[k]++; }
+}
+/* (466) +80E9B0 の終わり(+80ECA5: 部品の番号 = 基準[枠] + 値)で 異性の値(容量以上)は 値 − 容量 に(そのままだと 次の枠の番号になり ハゲになる) */
+static DWORD peHit[14];
+void __cdecl pe_fix(DWORD k, DWORD *v)
+{
+    if (!ceOn || k >= 14 || !((ceMask >> k) & 1)) return;
+    if (*v >= cmCap[k] && *v < (DWORD)cmCap[k] * 2) { *v -= cmCap[k]; peHit[k]++; }
+}
+/* (467) +5C2F0E(文字の部品を描く: eax = [esi+0x38] の文字)で 読めない番地なら 空の文字にする(髪の一覧 199 番目で でたらめな番地で落ちる)。最初の 6 回は mod_log に呼び出し元 */
+static DWORD tsBad; static char tsEmpty[8];
+DWORD __cdecl ts_ok(DWORD p, DWORD *sp)
+{
+    if (!p || !IsBadReadPtr((void *)p, 2)) return p;
+    tsBad++;
+    if (tsBad <= 6) {
+        char b[600]; int n = 0, i, m = 0;
+        n += snprintf(b + n, sizeof(b) - n, "[エディットの文字の守り] (467) 読めない文字 %08lX(%lu 回目)呼び出し元:", p, tsBad);
+        for (i = 0; i < 1500 && m < 24 && n < (int)sizeof(b) - 20; i++) { DWORD v; if (IsBadReadPtr(sp + i, 4)) break; v = sp[i]; if (fl_isRet(v)) { n += snprintf(b + n, sizeof(b) - n, " +%06lX", v - g_base); m++; } }
+        mod_log("%s", b);
+    }
+    return (DWORD)tsEmpty;
+}
+/* (474) [Body] 体型のバーの効きを広げる: エディットの体型の表 [9C38A4]+0x44DA8 の
+   +0xBD38〜(4 組 × 0xA6C: 組 0・2 = 太さ、1・3 = 身長、骨 37 本 × 0x48 = 3 つの xyz の + 側 / − 側の倍率 → 大きさ = 1 + |t|(倍率 − 1))は 倍率 − 1 を m 倍、
+   +0xE6E4 頭(5 段 × 18 float)・+0xE850 腕(5 段 × 9)・+0xE904 腰(5 段 × 54)は 真ん中(2 段目)との差を m 倍。身長の全体の倍率 [9C38A4]+0x515C4 / +0x52A9C(+ / − 側の 2 つ目)も 倍率 − 1 を m 倍。
+   データが読み直されたら(書いた値と違ったら)やり直す */
+static double bdM[6] = {1, 1, 1, 1, 1, 1};   /* 頭・身長・太さ・腕・腰・胸(胸はまだ) */
+static int bdOn; static DWORD bdApplied, bdBase, bdLastT; static float *bdOrig, *bdMine; static DWORD bdN;
+#define BD_LO 0xBD38
+#define BD_HI 0xED3C
+static void bd_dump(const char *tag, DWORD base)
+{
+    char path[MAX_PATH]; FILE *f; DWORD o;
+    snprintf(path, sizeof(path), "%s\\DW8E_BodyDump.txt", g_dir);
+    f = fopen(path, bdApplied ? "ab" : "wb"); if (!f) return;
+    fprintf(f, "# %s base %08lX\r\n", tag, base);
+    for (o = BD_LO; o < BD_HI; o += 4) { if (((o - BD_LO) % 48) == 0) fprintf(f, "\r\n+%05lX:", o); fprintf(f, " %.4f", *(float *)(base + o)); }
+    fprintf(f, "\r\n# height %.4f %.4f %.4f / %.4f %.4f %.4f | %.4f %.4f %.4f / %.4f %.4f %.4f\r\n",
+        *(float *)(base - 0x44DA8 + 0x515C4), *(float *)(base - 0x44DA8 + 0x515C8), *(float *)(base - 0x44DA8 + 0x515CC), *(float *)(base - 0x44DA8 + 0x515D0), *(float *)(base - 0x44DA8 + 0x515D4), *(float *)(base - 0x44DA8 + 0x515D8),
+        *(float *)(base - 0x44DA8 + 0x52A9C), *(float *)(base - 0x44DA8 + 0x52AA0), *(float *)(base - 0x44DA8 + 0x52AA4), *(float *)(base - 0x44DA8 + 0x52AA8), *(float *)(base - 0x44DA8 + 0x52AAC), *(float *)(base - 0x44DA8 + 0x52AB0));
+    fclose(f);
+}
+/* (478) [Debug] EditTableDump=1: エディットの部品の表を DW8E_EditTables.txt に(+808160 の 0x1A の行・+807C60 の 16 バイトの行・+807F20 の 30 バイトの行)、1 回 */
+static int etdOn, etdDone;
+static void etd_tick(void)
+{
+    static const DWORD m8[14] = {0, 0x208, 0x14b8, 0x1fb0, 0x2aa8, 0x440c, 0x6cac, 0x954c, 0xbdec, 0xe68c, 0x10f2c, 0x11d64, 0x12b9c, 0x135c4};
+    static const DWORD f8[14] = {0x104, 0xb60, 0x1a34, 0x252c, 0x375a, 0x585c, 0x80fc, 0xa99c, 0xd23c, 0xfadc, 0x11648, 0x12480, 0x130b0, 0x13ad8};
+    static const WORD cap[14] = {10, 92, 54, 54, 125, 200, 200, 200, 200, 200, 70, 70, 50, 50};
+    DWORD et, b8, k, i, j; char path[MAX_PATH]; FILE *f;
+    if (!etdOn || etdDone) return;
+    et = rdw(g_base + A(0x9C38A4)); if (!et) return;
+    b8 = et + 0x57C1E;
+    if (IsBadReadPtr((void *)b8, 0x14000) || IsBadReadPtr((void *)(et + 0x6E202), 0xD000) || IsBadReadPtr((void *)(et + 0x6BC0A), 0x2600)) return;
+    if (*(WORD *)(b8 + m8[4] + 6) == 0 && *(WORD *)(b8 + m8[4] + 26 + 6) == 0) return;   /* まだ読まれていない */
+    snprintf(path, sizeof(path), "%s\\DW8E_EditTables.txt", g_dir);
+    f = fopen(path, "wb"); if (!f) return;
+    fprintf(f, "# (478) +808160 の表 [9C38A4]+0x57C1E(行 0x1A = 13 word)\r\n");
+    for (k = 0; k < 14; k++) for (j = 0; j < 2; j++) {
+        DWORD s = b8 + (j ? f8[k] : m8[k]);
+        for (i = 0; i < cap[k] && i < 200; i++) { WORD *w = (WORD *)(s + i * 26); int q; fprintf(f, "808 枠%lu %s %3lu:", k, j ? "女" : "男", i); for (q = 0; q < 13; q++) fprintf(f, " %5d", (short)w[q]); fprintf(f, "\r\n"); }
+    }
+    fprintf(f, "# +807C60 の表 [9C38A4]+0x6E202(行 16 バイト = 8 word)。種類 4(髪)と 0(輪郭)\r\n");
+    {   static const DWORD m7[5] = {0, 0x140, 0xCC0, 0x1380, 0x1A40}, f7[5] = {0xA0, 0x700, 0x1020, 0x16E0, 0x2210}; static const WORD c7[5] = {10, 92, 54, 54, 125};
+        for (k = 0; k < 5; k++) for (j = 0; j < 2; j++) { DWORD s = et + 0x6E202 + (j ? f7[k] : m7[k]);
+            for (i = 0; i < c7[k]; i++) { WORD *w = (WORD *)(s + i * 16); int q; fprintf(f, "807 種%lu %s %3lu:", k, j ? "女" : "男", i); for (q = 0; q < 8; q++) fprintf(f, " %5d", (short)w[q]); fprintf(f, "\r\n"); } } }
+    fprintf(f, "# +807F20 の表 [9C38A4]+0x6BC0A(行 30 バイト = 15 word、5 種類 × 男女)\r\n");
+    {   static const DWORD m9[5] = {0, 0x4b0, 0xc30, 0x1338, 0x1590}, f9[5] = {0x258, 0x870, 0xfb4, 0x1464, 0x1dc4}; static const WORD c9[5] = {20, 32, 30, 10, 70};
+        for (k = 0; k < 5; k++) for (j = 0; j < 2; j++) { DWORD s = et + 0x6BC0A + (j ? f9[k] : m9[k]);
+            for (i = 0; i < c9[k]; i++) { WORD *w = (WORD *)(s + i * 30); int q; fprintf(f, "80F 種%lu %s %3lu:", k, j ? "女" : "男", i); for (q = 0; q < 15; q++) fprintf(f, " %5d", (short)w[q]); fprintf(f, "\r\n"); } } }
+    fclose(f); etdDone = 1;
+    mod_log("[エディットの表の書き出し] (478) DW8E_EditTables.txt に書きました");
+}
+/* (481) [Debug] GroupDump=秒数: 戦場の武将の組(0x1BC)と兵の記録(0x268)の値の変化を DW8E_GroupDump.txt に(1 秒ごと)。戦意の場所を調べる */
+static int gdSec; static DWORD gdT0, gdLast; static BYTE gdPrevG[0x2A][0x1BC], gdPrevE[0x2A][0x268], gdPrevT[0x2A][0xBC], gdPrevA[0x2A][0xA4]; static BYTE gdSeen[0x2A];
+static void gd_tick(void)
+{
+    DWORD b0, now = GetTickCount(), t, o; char path[MAX_PATH]; FILE *f;
+    if (gdSec <= 0) return;
+    b0 = rdw(g_base + A(0x9C39E0)); if (!b0) return;
+    if (now - gdLast < 1000) return;
+    gdLast = now;
+    {   DWORD pf = 0; for (t = 0; t < 0x2A; t++) if (rdw(b0 + 0x628 + t * 0x1BC + 0x68) & 0x100) { pf = 1; break; } if (!pf) return; }   /* 戦場に居ない */
+    if (!gdT0) gdT0 = now;
+    if (now - gdT0 > (DWORD)gdSec * 1000) { if (gdSec > 0) { mod_log("[組の書き出し] (481) 終わりました(DW8E_GroupDump.txt)"); gdSec = -1; } return; }
+    snprintf(path, sizeof(path), "%s\\DW8E_GroupDump.txt", g_dir);
+    f = fopen(path, gdT0 == now ? "wb" : "ab"); if (!f) return;
+    fprintf(f, "=== %lu 秒 ===\r\n", (now - gdT0) / 1000);
+    for (t = 0; t < 0x2A; t++) {
+        DWORD g = b0 + 0x628 + t * 0x1BC, li, cnt, lst, e = 0, tt, aa; WORD ix = 0;
+        if (IsBadReadPtr((void *)g, 0x1BC)) continue;
+        if (rdw(g + 0x40) >= 2 || rdw(g + 0x50) > 0x937) continue;
+        li = rdw(g + 0x54); cnt = rdw(g + 0x168); lst = rdw(g + 0x160);
+        if (li < cnt && lst && !IsBadReadPtr((void *)(lst + li * 2), 2)) { ix = *(WORD *)(lst + li * 2); if (ix < 0x258) e = b0 + 0x1B7C0 + ix * 0x268; }
+        if (!e || IsBadReadPtr((void *)e, 0x268)) continue;
+        {   DWORD b9 = rdw(g_base + A(0x9C39C8)); tt = b9 ? b9 + t * 0xBC : 0; aa = b9 ? b9 + 0xB798 + ix * 0xA4 : 0;
+            if (!tt || IsBadReadPtr((void *)tt, 0xBC) || IsBadReadPtr((void *)aa, 0xA4)) continue; }
+        if (!gdSeen[t]) {
+            fprintf(f, "組%lu 軍%lu 武将%lu 初め 組:", t, rdw(g + 0x40), rdw(e + 0x30));
+            for (o = 0; o < 0x1BC; o += 4) if (rdw(g + o)) fprintf(f, " %lX=%lX", o, rdw(g + o));
+            fprintf(f, "\r\n  兵:");
+            for (o = 0; o < 0x268; o += 4) if (rdw(e + o)) fprintf(f, " %lX=%lX", o, rdw(e + o));
+            fprintf(f, "\r\n  表BC:"); for (o = 0; o < 0xBC; o++) fprintf(f, "%02X%s", *(BYTE *)(tt + o), (o & 3) == 3 ? " " : "");
+            fprintf(f, "\r\n  表A4:"); for (o = 0; o < 0xA4; o++) fprintf(f, "%02X%s", *(BYTE *)(aa + o), (o & 3) == 3 ? " " : "");
+            fprintf(f, "\r\n");
+        } else {
+            int n = 0;
+            for (o = 0; o < 0x1BC; o += 4) { DWORD a = *(DWORD *)(gdPrevG[t] + o), b = rdw(g + o); if (o >= 0x18 && o <= 0x3C) continue; if (o == 0x144 || o == 0x11C || o == 0xF0) continue; if (a != b) { if (!n++) fprintf(f, "組%lu 軍%lu HP%ld:", t, rdw(g + 0x40), (long)rdw(e + 0x38)); fprintf(f, " g%lX=%lX>%lX", o, a, b); } }
+            for (o = 0; o < 0x268; o += 4) { DWORD a = *(DWORD *)(gdPrevE[t] + o), b = rdw(e + o); if (a != b && (o == 0x38 || o == 0x3C || o == 0x4C || o == 0x50)) { if (!n++) fprintf(f, "組%lu 軍%lu HP%ld:", t, rdw(g + 0x40), (long)rdw(e + 0x38)); fprintf(f, " e%lX=%lX>%lX", o, a, b); } }
+            for (o = 0; o < 0xBC; o++) { BYTE a = gdPrevT[t][o], b = *(BYTE *)(tt + o); if (a != b) { if (!n++) fprintf(f, "組%lu 軍%lu HP%ld:", t, rdw(g + 0x40), (long)rdw(e + 0x38)); fprintf(f, " t%lX=%X>%X", o, a, b); } }
+            for (o = 0; o < 0xA4; o++) { BYTE a = gdPrevA[t][o], b = *(BYTE *)(aa + o); if (a != b) { if (!n++) fprintf(f, "組%lu 軍%lu HP%ld:", t, rdw(g + 0x40), (long)rdw(e + 0x38)); fprintf(f, " a%lX=%X>%X", o, a, b); } }
+            if (n) fprintf(f, "\r\n");
+        }
+        memcpy(gdPrevG[t], (void *)g, 0x1BC); memcpy(gdPrevE[t], (void *)e, 0x268); memcpy(gdPrevT[t], (void *)tt, 0xBC); memcpy(gdPrevA[t], (void *)aa, 0xA4); gdSeen[t] = 1;
+    }
+    {   int a; for (a = 0; a < 2; a++) { DWORD r = b0 + 0x58 + a * 0x2E8; fprintf(f, "軍%d +64=%ld", a, (long)rdw(r + 0x64)); } fprintf(f, "\r\n"); }
+    fclose(f);
+}
+/* (485) 武将ごとの戦意・強さ(戦場ごとにランダム)。[OfficerMorale] / [OfficerPower]: IDn = 武将の記録の番号 n、Tn = 戦場の TypeID n(組の番号)。
+   値 = 最小-最大(1 つなら固定)。ID が T より優先。戦意 = 組 +0xDC(元)/ +0xE0(今)の 0〜4(2 = 普通)。
+   強さ = 画面外の兵どうしの戦闘(+7782E0)のダメージ: 攻める時 × 強さ、守る時 ÷ 強さ */
+typedef struct { WORD id; BYTE isT; double lo, hi; } OsRule;
+static OsRule osMor[256], osPow[256]; static int osMorN, osPowN;
+float osPw[0x2A]; static DWORD osRec[0x2A]; static BYTE osDone[0x2A], osVal[0x2A], osTry[0x2A]; static DWORD osApplied[2], osBattleOn;
+static int os_parse(const char *sec, OsRule *r, int max, double vmin, double vmax)
+{
+    static char buf[16384]; char *p; int n = 0;
+    DWORD len = GetPrivateProfileSectionA(sec, buf, sizeof(buf), g_ini);
+    if (!len) return 0;
+    for (p = buf; *p && n < max; p += strlen(p) + 1) {
+        char k[32], *eq = strchr(p, '='), *dash; double lo, hi; int isT; long id;
+        if (*p == ';' || !eq || eq - p >= 31) continue;
+        memcpy(k, p, eq - p); k[eq - p] = 0;
+        if ((k[0] == 'I' || k[0] == 'i') && (k[1] == 'D' || k[1] == 'd')) { isT = 0; id = atol(k + 2); }
+        else if (k[0] == 'T' || k[0] == 't') { isT = 1; id = atol(k + 1); }
+        else continue;
+        lo = atof(eq + 1); dash = strchr(eq + 2, '-'); hi = dash ? atof(dash + 1) : lo;
+        if (hi < lo) { double t = lo; lo = hi; hi = t; }
+        if (id < 0 || id > 0x937 || lo < vmin || hi > vmax) { mod_log("[エラー] [%s] %s の値は %.1f〜%.1f で(%s)。使いません。", sec, k, vmin, vmax, eq + 1); continue; }
+        r[n].id = (WORD)id; r[n].isT = (BYTE)isT; r[n].lo = lo; r[n].hi = hi; n++;
+    }
+    return n;
+}
+static const OsRule *os_find(const OsRule *r, int n, DWORD rec, DWORD t)
+{
+    int i; const OsRule *bt = NULL;
+    for (i = 0; i < n; i++) { if (!r[i].isT && r[i].id == rec) return &r[i]; if (r[i].isT && r[i].id == t && !bt) bt = &r[i]; }
+    return bt;
+}
+static void os_tick(void)
+{
+    DWORD b0, t; int inBattle = 0;
+    if (!osMorN && !osPowN) return;
+    b0 = rdw(g_base + A(0x9C39E0)); if (!b0) return;
+    for (t = 0; t < 0x2A; t++) if (rdw(b0 + 0x628 + t * 0x1BC + 0x68) & 0x100) { inBattle = 1; break; }
+    if (!inBattle) { if (osBattleOn) { memset(osDone, 0, sizeof(osDone)); for (t = 0; t < 0x2A; t++) osPw[t] = 1.0f; osBattleOn = 0; } return; }
+    osBattleOn = 1;
+    for (t = 0; t < 0x2A; t++) {
+        DWORD g = b0 + 0x628 + t * 0x1BC, rec = rdw(g + 0x50); const OsRule *r;
+        if (rdw(g + 0x40) >= 2 || rec > 0x937 || (rdw(g + 0x68) & 0x100)) { osDone[t] = 0; osPw[t] = 1.0f; continue; }   /* プレイヤーは対象外 */
+        if (osDone[t] && osRec[t] == rec) {   /* 後から ゲームが初期化(元 = 2)し直したら 3 回まで掛け直す */
+            if (osVal[t] != 0xFF && rdw(g + 0xDC) != osVal[t] && osTry[t] < 3) { osTry[t]++; *(volatile DWORD *)(g + 0xDC) = osVal[t]; *(volatile DWORD *)(g + 0xE0) = osVal[t]; }
+            continue;
+        }
+        osDone[t] = 1; osRec[t] = rec; osPw[t] = 1.0f; osVal[t] = 0xFF; osTry[t] = 0;
+        if ((r = os_find(osMor, osMorN, rec, t))) {
+            int lo = (int)r->lo, hi = (int)r->hi, v = lo + (hi > lo ? (int)(rand() % (hi - lo + 1)) : 0);
+            *(volatile DWORD *)(g + 0xDC) = (DWORD)v; *(volatile DWORD *)(g + 0xE0) = (DWORD)v; osVal[t] = (BYTE)v; osApplied[0]++;
+            mod_log("[武将の戦意] (485) TypeID %lu 記録 %lu → 戦意 %d(%s)", t, rec, v, r->isT ? "T" : "ID");
+        }
+        if ((r = os_find(osPow, osPowN, rec, t))) {
+            double v = r->lo + (r->hi - r->lo) * (rand() % 1001) / 1000.0;
+            osPw[t] = (float)v; osApplied[1]++;
+            mod_log("[武将の強さ] (485) TypeID %lu 記録 %lu → 画面外の強さ ×%.2f(%s)", t, rec, v, r->isT ? "T" : "ID");
+        }
+    }
+}
+/* +7784BD: st0 = 攻める側の戦意の倍率、ebx = 攻める組、edx = 守る組 → st0 × 強さ[攻] ÷ 強さ[守] */
+float __cdecl os_mul(DWORD at, DWORD dt)
+{
+    float a = at < 0x2A ? osPw[at] : 1.0f, d = dt < 0x2A ? osPw[dt] : 1.0f;
+    if (a <= 0) a = 1; if (d <= 0) d = 1;
+    return a / d;
+}
+/* (483) [Debug] SnapKey=1: F11 で 戦闘の表をまとめて DW8E_Snap_N.bin に(戦意の場所を 前後の差で探す)。
+   中身: "SNP1"、領域の数、各領域 = 名前 4 バイト・番地・大きさ・中身(読めない 4K は 0) */
+static int snOn, snN; static int ab_isForeground(void);
+static void sn_region(FILE *f, const char *tag, DWORD a, DWORD sz)
+{
+    static BYTE z[4096]; DWORD o;
+    fwrite(tag, 1, 4, f); fwrite(&a, 4, 1, f); fwrite(&sz, 4, 1, f);
+    for (o = 0; o < sz; o += 4096) { DWORD n = sz - o < 4096 ? sz - o : 4096; if (a && !IsBadReadPtr((void *)(a + o), n)) fwrite((void *)(a + o), 1, n, f); else fwrite(z, 1, n, f); }
+}
+static void sn_tick(void)
+{
+    static int prev; int down; char path[MAX_PATH]; FILE *f; DWORD cnt = 0, tbl, si;
+    if (!snOn) return;
+    down = (GetAsyncKeyState(VK_F11) & 0x8000) != 0 && ab_isForeground();
+    if (!down || prev) { prev = down; return; }
+    prev = 1;
+    snN++; snprintf(path, sizeof(path), "%s\\DW8E_Snap_%d.bin", g_dir, snN);
+    f = fopen(path, "wb"); if (!f) return;
+    tbl = rdw(g_base + A(0x9C3A28));
+    fwrite("SNP1", 1, 4, f); fwrite(&cnt, 4, 1, f);
+    sn_region(f, "B9C8", rdw(g_base + A(0x9C39C8)), 0x60000); cnt++;
+    sn_region(f, "B9E0", rdw(g_base + A(0x9C39E0)), 0xE2000); cnt++;
+    sn_region(f, "B9E4", rdw(g_base + A(0x9C39E4)), 0x10000); cnt++;
+    sn_region(f, "BDD0", rdw(g_base + A(0x9D0D60)), 0x1000); cnt++;
+    for (si = 0; tbl && si < 0x96; si++) { DWORD o = rdw(tbl + 0xDC + si * 4); char tg[5]; if (!o) continue; snprintf(tg, 5, "C%03lu", si); sn_region(f, tg, o, 0x3000); cnt++; }
+    fseek(f, 4, SEEK_SET); fwrite(&cnt, 4, 1, f); fclose(f);
+    mod_log("[F11 の写し] (483) DW8E_Snap_%d.bin(領域 %lu)", snN, cnt);
+}
+static void bd_tick(void)
+{
+    etd_tick();
+    gd_tick();
+    sn_tick();
+    os_tick();
+    DWORD et, base, now = GetTickCount(), o, i; float *p; int k, v, j;
+    static const DWORD hgt[4] = {0x515C8, 0x515D4, 0x52AA0, 0x52AAC};
+    static float hOrig[4], hMine[4];
+    if (!bdOn || now - bdLastT < 1000) return;
+    bdLastT = now;
+    et = rdw(g_base + A(0x9C38A4));
+    if (!et) return;
+    base = et + 0x44DA8;
+    if (IsBadWritePtr((void *)(base + BD_LO), BD_HI - BD_LO) || IsBadWritePtr((void *)(et + 0x515C4), 0x1600)) return;
+    p = (float *)(base + BD_LO);
+    bdN = (BD_HI - BD_LO) / 4;
+    if (!bdOrig) { bdOrig = (float *)malloc(bdN * 4); bdMine = (float *)malloc(bdN * 4); if (!bdOrig || !bdMine) return; }
+    if (bdApplied && base == bdBase && !memcmp(p, bdMine, bdN * 4)) {   /* 書いたまま */
+        for (i = 0; i < 4; i++) if (*(float *)(et + hgt[i]) != hMine[i]) break;
+        if (i == 4) return;
+    }
+    /* 読み込まれていない(全部 0)なら待つ */
+    for (i = 0; i < bdN; i++) if (p[i] != 0.0f) break;
+    if (i == bdN) return;
+    for (i = 0; i < bdN; i++) if (!(p[i] > -1000.0f && p[i] < 1000.0f)) return;
+    memcpy(bdOrig, p, bdN * 4);
+    for (i = 0; i < 4; i++) hOrig[i] = *(float *)(et + hgt[i]);
+    if (!bdApplied) bd_dump("元", base);
+    /* 太さ・身長: 4 組 */
+    for (k = 0; k < 4; k++) {
+        double m = (k & 1) ? bdM[1] : bdM[2];
+        DWORD s = (0xBD38 - BD_LO) / 4 + k * (0xA6C / 4);
+        for (j = 0; j < 37 * 18; j++) p[s + j] = (float)(1.0 + (bdOrig[s + j] - 1.0) * m);
+    }
+    /* 頭・腕・腰: 5 段の表(真ん中 = 2 段目) */
+    {   static const DWORD off[3] = {0xE6E4, 0xE850, 0xE904}, per[3] = {18, 9, 54}; static const int mi[3] = {0, 3, 4};
+        for (k = 0; k < 3; k++) {
+            DWORD s = (off[k] - BD_LO) / 4; double m = bdM[mi[k]];
+            for (v = 0; v < 5; v++) if (v != 2) for (j = 0; j < (int)per[k]; j++) {
+                float c0 = bdOrig[s + 2 * per[k] + j];
+                p[s + v * per[k] + j] = (float)(c0 + (bdOrig[s + v * per[k] + j] - c0) * m);
+            }
+        }
+    }
+    for (i = 0; i < 4; i++) { hMine[i] = (float)(1.0 + (hOrig[i] - 1.0) * bdM[1]); *(float *)(et + hgt[i]) = hMine[i]; }
+    memcpy(bdMine, p, bdN * 4);
+    if (!bdApplied) bd_dump("後", base);
+    bdBase = base; bdApplied++;
+    o = 0; (void)o;
+    mod_log("[体型の幅] (474) 体型の表に倍率を掛けました(%lu 回目)頭 %.2f・身長 %.2f・太さ %.2f・腕 %.2f・腰 %.2f", bdApplied, bdM[0], bdM[1], bdM[2], bdM[3], bdM[4]);
+}
+/* (475) [Body] 体型のバーの段を増やす(今の武将はそのまま): 範囲 = 真ん中 ± Range(頭 2・太さ 10・身長 10・腕 2・腰 2・胸 2 がゲームのまま)。
+   値は 武将の表 +0x61〜+0x66 の byte を 符号つきで使う。画面の範囲 +3D5C37、書く所の挟み +33E9、太さ・身長 +80FF07 / +590A44 / +54FC5C は 符号つきで読む
+   (t = (値 − 10) / 10 で 端の倍率へ伸ばすので そのまま伸びる)。頭・腕・腰・胸(5 段の表)は 範囲の外なら 表(+0x10000)を スレッドごとに写して
+   端の段に 伸ばした値(2 段目との差 × 段の数 / 2)を入れ、edi をその写しに。腰の全体の大きさ +590B4A も 伸ばした値を指す */
+static const int bdC[6] = {2, 10, 10, 2, 2, 2};
+static int bdR[6] = {2, 10, 10, 2, 2, 2}, bdRangeOn; static DWORD bdExt[4], bdUiN, bdSetN;
+int __cdecl bd_ui(DWORD rec, int k, DWORD desc)
+{
+    int v = (signed char)*(BYTE *)(rec + 0x61 + k);
+    if (k < 0 || k > 5) return *(BYTE *)(rec + 0x61 + k);
+    ed_warn();   /* (476) */
+    if (bdRangeOn) { *(int *)(desc + 0x10) = bdC[k] - bdR[k]; *(int *)(desc + 0x14) = bdC[k] + bdR[k]; bdUiN++; return v; }
+    return *(BYTE *)(rec + 0x61 + k);
+}
+int __cdecl bd_clamp(int k, int v)
+{
+    int lo, hi;
+    if (k < 0 || k > 5) return v;
+    lo = bdRangeOn ? bdC[k] - bdR[k] : 0; hi = bdRangeOn ? bdC[k] + bdR[k] : bdC[k] * 2;
+    bdSetN++;
+    return v < lo ? lo : v > hi ? hi : v;
+}
+static struct { DWORD tid; BYTE *buf; DWORD orig; } bdPool[8];
+DWORD __cdecl bd_idx(int which, int v, DWORD *pedi)
+{
+    static const DWORD off[4] = {0xE6E4, 0xE850, 0xE904, 0xED3C}, per[4] = {18, 9, 54, 9};
+    DWORD base = *pedi, tid = GetCurrentThreadId(), orig = 0; BYTE *buf = NULL; int i, s, j;
+    if (v >= 0 && v <= 4) return (DWORD)v;
+    for (i = 0; i < 8; i++) if (bdPool[i].buf && base == (DWORD)bdPool[i].buf) { buf = bdPool[i].buf; orig = bdPool[i].orig; break; }
+    if (!buf) {
+        if (IsBadReadPtr((void *)base, 0x10000)) return v < 0 ? 0 : 4;
+        for (i = 0; i < 8; i++) if (bdPool[i].tid == tid) break;
+        if (i == 8) for (i = 0; i < 8; i++) if (!bdPool[i].tid) { bdPool[i].tid = tid; break; }
+        if (i == 8) return v < 0 ? 0 : 4;
+        if (!bdPool[i].buf) bdPool[i].buf = (BYTE *)VirtualAlloc(NULL, 0x10000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (!bdPool[i].buf) return v < 0 ? 0 : 4;
+        buf = bdPool[i].buf; orig = bdPool[i].orig = base;
+        memcpy(buf, (void *)base, 0x10000);
+        *pedi = (DWORD)buf;
+    }
+    if (which < 0 || which > 3) return v < 0 ? 0 : 4;
+    s = v < 0 ? 0 : 4;
+    {   float *o = (float *)(orig + off[which]), *d = (float *)(buf + off[which]); double t = (v < 0 ? (2 - v) : (v - 2)) / 2.0; int e = v < 0 ? 0 : 4;
+        for (j = 0; j < (int)per[which]; j++) d[s * per[which] + j] = (float)(o[2 * per[which] + j] + (o[e * per[which] + j] - o[2 * per[which] + j]) * t);
+    }
+    bdExt[which]++;
+    return (DWORD)s;
+}
+static float bdW2f[16]; static LONG bdW2i;
+DWORD __cdecl bd_w2(DWORD et, int w)
+{
+    float *t, *f; double x; LONG i;
+    if (w >= 0 && w <= 4) return (DWORD)w * 0xD8;
+    t = (float *)(et + 0x536AC);
+    x = (w < 0 ? (2 - w) : (w - 2)) / 2.0;
+    i = InterlockedIncrement(&bdW2i) & 15; f = &bdW2f[i];
+    *f = (float)(*(float *)((BYTE *)t + 2 * 0xD8) + (*(float *)((BYTE *)t + (w < 0 ? 0 : 4) * 0xD8) - *(float *)((BYTE *)t + 2 * 0xD8)) * x);
+    return (DWORD)f - et - 0x536AC;
+}
+static void ce_status(FILE *f)
+{
+    if (bdRangeOn) fprintf(f, "[体型の段] (475) 範囲 頭 ±%d・太さ ±%d・身長 ±%d・腕 ±%d・腰 ±%d・胸 ±%d / 画面 %lu 回・書く %lu 回 / 段の外を伸ばした 頭 %lu・腕 %lu・腰 %lu・胸 %lu\r\n",
+        bdR[0], bdR[1], bdR[2], bdR[3], bdR[4], bdR[5], bdUiN, bdSetN, bdExt[0], bdExt[1], bdExt[2], bdExt[3]);
+    if (bdOn) fprintf(f, "[体型の幅] (474) 掛けた %lu 回(頭 %.2f・身長 %.2f・太さ %.2f・腕 %.2f・腰 %.2f)\r\n", bdApplied, bdM[0], bdM[1], bdM[2], bdM[3], bdM[4]);
+    fprintf(f, "[エディットの文字の守り] (467) 読めない文字を空にした %lu 回\r\n", tsBad);
+    {   int k; fprintf(f, "[エディットの部品の番号] (466) 枠: 直した回数\r\n "); for (k = 0; k < 14; k++) fprintf(f, " %d:%lu", k, peHit[k]); fprintf(f, "\r\n"); }
+    {   int k; fprintf(f, "[エディットの見た目の表] (464) 枠: 呼ばれた 入れ替えた 一番大きい値(男/女)\r\n ");
+        for (k = 0; k < 14; k++) fprintf(f, " %d:%lu %lu %lu/%lu", k, cmCall[k], cmHit[k], cmMaxV[0][k], cmMaxV[1][k]); fprintf(f, "\r\n"); }
+    int c, k;
+    if (!ceOn) return;
+    fprintf(f, "[エディットの男女の部品] (458) 種類: 男の数/女の数 呼ばれた 入れ替えた 求められた一番大きい値(男/女)\r\n ");
+    for (c = 0; c < 18; c++) fprintf(f, " %d:%d/%d %lu %lu %lu/%lu%s", c, ceCnt[0][c], ceCnt[1][c], ceCall[c], ceHit[c], ceMaxV[0][c], ceMaxV[1][c], (ceMask >> c) & 1 ? "*" : "");
+    fprintf(f, "\r\n  入れ替えた呼び出し元:");
+    for (k = 0; k < ceRetN; k++) fprintf(f, " +%06lX(%lu)", ceRet[k].ret, ceRet[k].cat);
+    fprintf(f, "\r\n");
+}
+extern BYTE hk_mvNum[]; extern DWORD R_mvNum; static int mnOn; static DWORD mnSeen[0x600 / 32];
+static int dwType[16], dwMot[16], dwN, dwLastType = -2, dwBlock; static BYTE *dwRow[16]; static DWORD dwUsed;
+static int pl_weaponType(void);
+void __cdecl mvnum_note(DWORD m)   /* (448) */
+{
+    char path[MAX_PATH]; FILE *f; DWORD id;
+    if (m >= 0x600 || (mnSeen[m >> 5] & (1u << (m & 31)))) return;
+    mnSeen[m >> 5] |= 1u << (m & 31);
+    if (m - 0x29F <= 0xA7) id = (m - 0x2E4 <= 0x62) ? m + 0x9617 : m + 0x8CAE;
+    else if (m - 0x370 <= 0x9F) id = m + 0xCB29;
+    else if (m >= 0x348 && m < 0x410) id = m + 0x548A;
+    else if (m >= 0x410 && m < 0x4FD) id = m + 0x53EA;
+    else id = m + 0x5533;
+    snprintf(path, sizeof(path), "%s\\DW8E_MovesetLog.txt", g_dir);
+    if ((f = fopen(path, "ab")) != NULL) { fprintf(f, "%lu\t組 %lu\tファイル %lu (0x%lX)\t1P の武器の種類 %d\r\n", GetTickCount(), m, id, id, pl_weaponType()); fclose(f); }
+}
+static int tnOn, tnMot, mvN; static int dcOn, dcFrom = 20, dcTo = 32767, dcMot = 652;   /* (442) (445) 先に宣言 */
+static int lsPct = 0, dcLandAI = 1, jkOn;   /* (480) (492) */
+static int cbOn, cbCharge = 30, cbDash = 25, cbEx = 30, cbMusou = 10, cbAwaken = 0, cbDelay = 12, cbTenshin = 0, cbMinStep = 2; static int cbStepP[8][5]; static int cbTsDelay = 3;   /* (497) 段ごと: チャージ / チャージ後の無影脚・ダッシュ / (498) チャージ後の EX / 無双 / 覚醒(%) */   /* (490) */
+static double bkBase = 1, bkPer = 0, bkMax = 5; DWORD bkCall; static DWORD bkN, bkAllies[8], bkOut; static double bkFrac[20]; static int bkLastMul100;   /* (481) */
+extern BYTE hk_bkKill[]; extern DWORD R_bkKill; extern BYTE hk_osMul[]; extern DWORD R_osMul;
+extern BYTE hk_ldBuf[]; extern DWORD R_ldBuf;
+#define LD_N 16384
+static volatile DWORD ldId[LD_N], ldBuf[LD_N], ldSz[LD_N]; static volatile LONG ldPos;   /* (439) 読んだ LINKDATA の 番号・入れ物・大きさ */
+void __cdecl ld_note(DWORD id, DWORD buf, DWORD sz) { LONG i = InterlockedIncrement(&ldPos) - 1; i &= LD_N - 1; ldId[i] = id; ldBuf[i] = buf; ldSz[i] = sz; }
+static DWORD epAd[3], epRec; static void ep_tick(void); static void ep_key(void); static int spProbe, epOn; static DWORD plPadLo, plPadHi, plPadT;   /* (427) [Debug] StepProbe / EditProbe、プレイヤーのパッドのボタン */
 static int mbMode, mbMot[8], mbN; static DWORD mbCnt[2];   /* (363) mbMot = 止める条件の番号(103 空中無双 / 104 無双2) */   /* (362) [Mod] MusouOnly1: 無双2・空中無双の行を偽にする(1 = 全員、2 = AI だけ、3 = プレイヤーだけ) */
 static int lsAfter = -1; static DWORD lsGame, lsLogged, lsCalls[2]; static DWORD lsPickN; int lsIv = -1; DWORD lsGameIvOut; int lsProbe; static float lsBaseMul[2] = {-1, -1}; static DWORD lsBaseCnt[2]; static int lsSitIgn[2]; static DWORD lsSitCnt[2][2];   /* (363) LargeStratagemIntervalSec */   /* (362) [AI] LargeStratagemAfterSec */
 void ls_diagStatus(FILE *f);
@@ -387,7 +981,10 @@ extern float stPlayerScale, stEnemyScale, stAllyScale, stAllyWaitScale, stEnemyW
 extern float stTypeCdMul[0x70];
 extern DWORD R_stArmy, stArmyCount, stArmyLast, R_stPoint, stAllyPointGain, stEnemyPointGain;
 extern DWORD R_mapToggle, mapModeCount, mapToggleCount, mapLastMode;
-extern DWORD R_slowCap, slowCapCount;
+extern DWORD R_slowCap, slowCapCount; extern BYTE hk_mvRate[]; extern DWORD R_mvRate;
+extern BYTE hk_lvAlly[], hk_lvEnemy[]; extern DWORD R_lvAlly, R_lvEnemy;   /* (411) */
+extern BYTE hk_lvLbl1[], hk_lvLbl2[], hk_lvLbl3[], hk_aw460[]; extern DWORD R_lvLbl1, R_lvLbl2, R_lvLbl3, R_aw460, lvLblDisp[3];   /* (412)(413) */
+static int lvOn, lvRndN[2]; static void lv_load(void);
 extern float slowMin, slowLastV;
 extern float hpScaleTable[256], hpDmgTable[256];
 extern float msgBandY, msgBandY2, msgFxY, msgFxY2;
@@ -524,7 +1121,7 @@ typedef struct {
 } Config;
 static Config cfg;
 static double statGaugeMax = 1000.0;
-static char g_ini[MAX_PATH];
+
 
 static int ini_int(const char *key, int def)
 {
@@ -567,7 +1164,9 @@ static int ini_list(const char *key, DWORD out[64], int allowBaseRoam)
             if (n >= (allowBaseRoam ? 64 : 8)) { mod_log("[エラー] %s: 候補は最大 %d 件までです。", key, allowBaseRoam ? 64 : 8); return -1; }
             if (is_forbidden_owner((DWORD)v, allowBaseRoam) == 1) { mod_log("[エラー] %s: %u は奪わないIDのため指定できません。", key, (unsigned)v); return -1; }
             if (is_forbidden_owner((DWORD)v, allowBaseRoam) == 2) { mod_log("[エラー] %s: %u はプレイヤー用のIDのため指定できません。", key, (unsigned)v); return -1; }
-            if (is_forbidden_owner((DWORD)v, allowBaseRoam) == 3) { mod_log("[エラー] %s: %u は戦場ごとの資料が要る兵(動物・兵器・術使いなど)のため指定できません(映らない・落ちる)。", key, (unsigned)v); return -1; }
+            if (is_forbidden_owner((DWORD)v, allowBaseRoam) == 3 && v >= 2090 && v <= 2092) {   /* (405) 術使い・武闘兵は その戦闘に出ている時だけ使う(sp_tick) */
+                mod_log("[設定] (405) %s: %u(火術使い 2090 / 氷術使い 2091 / 武闘兵 2092)は その戦闘に同じ兵が出ている時(依頼戦・イベント戦など)だけ 書き換え先に使います", key, (unsigned)v);
+            } else if (is_forbidden_owner((DWORD)v, allowBaseRoam) == 3) { mod_log("[エラー] %s: %u は戦場ごとの資料が要る兵(動物・兵器・術使いなど)のため指定できません(映らない・落ちる)。", key, (unsigned)v); return -1; }
             out[n++] = (DWORD)v;
             if (*p == '*' && allowBaseRoam) {   /* (366) 2071*1 = 重み(出やすさ)。書かなければ 1。合わせて 64 件まで */
                 int w = 0, k; p++;
@@ -582,6 +1181,41 @@ static int ini_list(const char *key, DWORD out[64], int allowBaseRoam)
     return n;
 }
 
+/* (409) [HpScale] Side=ally / enemy の下の行: その TypeID が 味方の軍(軍 0 = プレイヤーの軍)/ 敵の軍 の時だけ、Side なしの行の代わりに使う。
+   依頼戦の護衛の馬車は TypeID 27 だが 味方の軍(普通の戦場の 27 は 敵の武将)。軍は 武将の表 [9C39E0]+0x628+TypeID×0x1BC の +0x40、無ければ 参加者 +4 */
+static BYTE hpSideOn, hpSideSet[2][2][256]; static float hpSideVal[2][2][256];
+static BYTE hpSideNoted[2][256]; static DWORD hpSideUsed[2][2], hpSideNote[16][3]; static volatile LONG hpSideNoteN;
+DWORD __cdecl hp_factor(int mode, DWORD tid, DWORD part)
+{
+    float f; DWORD r; int m = mode == 2 ? 1 : 0;
+    if (tid >= 256) return 0;
+    f = m ? hpScaleTable[tid] : hpDmgTable[tid];
+    if (hpSideOn && (hpSideSet[m][0][tid] || hpSideSet[m][1][tid])) {
+        DWORD b0 = rdw(g_base + A(0x9C39E0)), army = 0xFFFFFFFF;
+        if (b0 && tid < 0xFA) army = rdw(b0 + 0x628 + tid * 0x1BC + 0x40);
+        if (army > 1 && b0 && part < 150) army = rdw(b0 + 0x75B80 + part * 0x38 + 4);
+        if (army <= 1 && hpSideSet[m][army][tid]) {
+            f = hpSideVal[m][army][tid]; hpSideUsed[m][army]++;
+            if (!hpSideNoted[m][tid]) { LONG k = InterlockedIncrement(&hpSideNoteN) - 1; hpSideNoted[m][tid] = 1; if (k < 16) { hpSideNote[k][0] = (DWORD)m; hpSideNote[k][1] = tid; hpSideNote[k][2] = army; } }
+        }
+    }
+    if (!(f > 0.0f)) return 0;
+    if (m) hpLastTypeId = tid; else hpDmgLastTypeId = tid;
+    memcpy(&r, &f, 4);
+    return r;
+}
+static void hp_side_tick(void)   /* 戦闘ごとに 1 回ずつ 使った行を mod_log へ */
+{
+    static int wasIn; static LONG done; int inb = wx_in_battle(); LONG n = hpSideNoteN, k;
+    if (!hpSideOn) return;
+    for (k = done; k < n && k < 16; k++)
+        mod_log("[HPの倍率] (409) TypeID %lu が %s の軍なので Side=%s の行を使いました(%s ×%.2f)", hpSideNote[k][1], hpSideNote[k][2] ? "敵" : "味方", hpSideNote[k][2] ? "enemy" : "ally",
+            hpSideNote[k][0] ? "最大HP" : "受けるダメージ", (double)(hpSideNote[k][0] ? hpSideVal[1][hpSideNote[k][2]][hpSideNote[k][1]] : hpSideVal[0][hpSideNote[k][2]][hpSideNote[k][1]]));
+    done = n < 16 ? n : 16;
+    if (wasIn && !inb) { memset(hpSideNoted, 0, sizeof(hpSideNoted)); hpSideNoteN = 0; done = 0; }
+    wasIn = inb;
+}
+
 /* [HpScale] 区画: 上から順に読む。"Mode=1"(受けるダメージを減らす、既定)/"Mode=2"(最大HPを増やす)の行で
    方式を切り替え、その下の "TypeID=倍率" / "最初-最後=倍率" をその方式の表に入れる。同じ方式で同じ TypeID は後の行が優先。
    BodyOnly=1/0 は両方の方式に共通。 */
@@ -589,8 +1223,9 @@ static void load_hp_scale(void)
 {
     static char buf[8192];
     char *p;
-    int mode = 1;
+    int mode = 1, side = -1;
     DWORD n = GetPrivateProfileSectionA("HpScale", buf, sizeof(buf), g_ini);
+    memset(hpSideSet, 0, sizeof(hpSideSet)); hpSideOn = 0;
     hpBodyOnly = 1;
     cfg.hpScaleCount = 0;
     cfg.hpDmgCount = 0;
@@ -609,6 +1244,14 @@ static void load_hp_scale(void)
             int m = atoi(eq + 1);
             if (m == 1 || m == 2) mode = m;
             else mod_log("[エラー] [HpScale] %s: Mode は 1(受けるダメージを減らす)か 2(最大HPを増やす)です。", p);
+            side = -1;   /* (409) Mode の行で Side は all に戻る */
+            continue;
+        }
+        if (_stricmp(key, "Side") == 0) {   /* (409) Side=ally(プレイヤーの軍 = 軍 0 の時だけ)/ enemy(それ以外の軍の時だけ)/ all */
+            const char *v = eq + 1; while (*v == ' ') v++;
+            if (!_strnicmp(v, "ally", 4) || !strncmp(v, "味方", 4) || *v == '0') side = 0;
+            else if (!_strnicmp(v, "enemy", 5) || !strncmp(v, "敵", 2) || *v == '1') side = 1;
+            else side = -1;
             continue;
         }
         a = (int)strtol(key, &end, 10);
@@ -621,11 +1264,13 @@ static void load_hp_scale(void)
         if (end == eq + 1 || v < 0.1 || v > 100.0) { mod_log("[エラー] [HpScale] %s: 倍率は 0.1〜100 で書いてください。", p); continue; }
         if (a < 0 || b > 255 || a > b) { mod_log("[エラー] [HpScale] %s: TypeID は 0〜255 です。", p); continue; }
         for (t = a; t <= b; t++) {
-            if (mode == 2) hpScaleTable[t] = (v == 1.0) ? 0.0f : (float)v;
+            if (side >= 0) { hpSideSet[mode - 1][side][t] = 1; hpSideVal[mode - 1][side][t] = (v == 1.0) ? 0.0f : (mode == 2 ? (float)v : (float)(1.0 / v)); hpSideOn = 1; }
+            else if (mode == 2) hpScaleTable[t] = (v == 1.0) ? 0.0f : (float)v;
             else hpDmgTable[t] = (v == 1.0) ? 0.0f : (float)(1.0 / v);
         }
-        if (mode == 2) { mod_log("[設定] HPの倍率(最大HPを増やす): TypeID %d〜%d を %.2f 倍", a, b, v); cfg.hpScaleCount++; }
-        else { mod_log("[設定] HPの倍率(受けるダメージを減らす): TypeID %d〜%d の受けるダメージを 1/%.2f に", a, b, v); cfg.hpDmgCount++; }
+        {   const char *sn = side == 0 ? "(409) 味方の軍の時だけ: " : side == 1 ? "(409) 敵の軍の時だけ: " : "";
+            if (mode == 2) { mod_log("[設定] HPの倍率(最大HPを増やす): %sTypeID %d〜%d を %.2f 倍", sn, a, b, v); cfg.hpScaleCount++; }
+            else { mod_log("[設定] HPの倍率(受けるダメージを減らす): %sTypeID %d〜%d の受けるダメージを 1/%.2f に", sn, a, b, v); cfg.hpDmgCount++; } }
     }
     if (cfg.hpScaleCount || cfg.hpDmgCount)
         mod_log("[設定] HPの倍率: %s", hpBodyOnly ? "武将本体だけ(随伴の兵士は元のまま)" : "随伴の兵士も含める");
@@ -633,7 +1278,9 @@ static void load_hp_scale(void)
 
 /* (365) [ADSC] アタックダメージスケール: AI(プレイヤー以外)が与えるダメージの倍率を 当てた側の TypeID ごとに("TypeID=倍率" / "最初-最後=倍率")。
    受けた側は 誰でも(武将・兵長・プレイヤー)。HpScale と同じ書き方 */
-static float adMul[256][3]; static int adOn; static DWORD adCnt[3], abDmgCnt[2];   /* (366) [0] プレイヤーへ [1] 武将へ [2] 兵・兵長へ */
+static float adMul[256][3]; static int adOn; static DWORD adCnt[3], abDmgCnt[2];
+static int adSoldLo = 2055, adSoldHi = 2299; static DWORD adBandit; static float adDiff[6] = {1, 1, 1, 1, 1, 1}; static DWORD adSeen[64][2], adDiffCnt; static int adDiffOn;   /* (403) AllyDifficulty: 味方(TypeID 1〜20)が与えるダメージの 難易度ごとの倍率 / 当てた側の TypeID ごとの回数(武将へ・兵へ) */
+static int g_lastDiff = -100;
 static void load_adsc(void)
 {
     static char buf[8192]; char *p; DWORD n = GetPrivateProfileSectionA("ADSC", buf, sizeof(buf), g_ini); int t;
@@ -645,6 +1292,19 @@ static void load_adsc(void)
         kl = (size_t)(eq - p); if (kl >= sizeof(key)) continue;
         memcpy(key, p, kl); key[kl] = 0;
         while (kl && (key[kl - 1] == ' ' || key[kl - 1] == '\t')) key[--kl] = 0;
+        if (!_stricmp(key, "SoldierPersons")) {   /* (404) 受けた側の人の番号がこの範囲なら 武将でなく 兵・兵長の倍率(野盗など)。既定 2055-2299 */
+            int lo = 0, hi = 0;
+            if (sscanf(eq + 1, " %d - %d", &lo, &hi) == 2 && lo >= 0 && hi >= lo) { adSoldLo = lo; adSoldHi = hi; }
+            mod_log("[設定] (404) [ADSC] 人の番号 %d〜%d は 兵・兵長として倍率を掛ける", adSoldLo, adSoldHi);
+            continue;
+        }
+        if (!_stricmp(key, "AllyDifficulty")) {   /* (403) 天国,易しい,普通,難しい,(4),修羅 の 6 つ */
+            int k = 0; char *q = eq + 1, *e2;
+            while (k < 6) { double x = strtod(q, &e2); if (e2 == q) break; if (x >= 0 && x <= 100) adDiff[k] = (float)x; k++; q = e2; while (*q == ' ' || *q == ',') q++; }
+            for (k = 0; k < 6; k++) if (adDiff[k] != 1.0f) adDiffOn = adOn = 1;
+            mod_log("[設定] (403) [ADSC] 味方(TypeID 1〜20)が与えるダメージの 難易度ごとの倍率: %.2f / %.2f / %.2f / %.2f / %.2f / %.2f", adDiff[0], adDiff[1], adDiff[2], adDiff[3], adDiff[4], adDiff[5]);
+            continue;
+        }
         a = (int)strtol(key, &end, 10);
         if (end == key) { mod_log("[エラー] [ADSC] %s: 左側は 当てた側の TypeID(数字)か「最初-最後」で書いてください。", p); continue; }
         b = a; dash = end; while (*dash == ' ') dash++;
@@ -789,6 +1449,57 @@ static void load_config(void)
         GetPrivateProfileStringA("Mod", "UniqueNearRange", "-1", t, sizeof(t), g_ini); lsNear = (float)atof(t);
         dpProbe = GetPrivateProfileIntA("Mod", "DamageProbe", 0, g_ini) != 0;
         mpProbe = GetPrivateProfileIntA("Debug", "MusouProbe", 0, g_ini) != 0;   /* (360) */
+        spProbe = GetPrivateProfileIntA("Debug", "StepProbe", 0, g_ini) != 0;   /* (427) */
+        mdOn = GetPrivateProfileIntA("Debug", "MotionDump", 0, g_ini) != 0;   /* (438) 動作のデータの調べ */
+        dcOn = GetPrivateProfileIntA("Action", "DashCancel", 0, g_ini) != 0;   /* (445) 無影脚の無い武器: チャージ中の □ で ダッシュ攻撃 */
+        dcFrom = (int)GetPrivateProfileIntA("Action", "DashFrom", 20, g_ini); dcTo = (int)GetPrivateProfileIntA("Action", "DashTo", 32767, g_ini);
+        lsPct = (int)GetPrivateProfileIntA("Action", "AiLandAttack", 0, g_ini); if (lsPct < 0 || lsPct > 100) lsPct = 0;   /* (480) */
+        dcLandAI = GetPrivateProfileIntA("Action", "DashCancelAI", 1, g_ini) != 0;   /* (480) */
+        jkOn = GetPrivateProfileIntA("Action", "JumpAttackKeiko", 0, g_ini) != 0;   /* (492) */
+        dcMot = (int)GetPrivateProfileIntA("Action", "DashMotion", 652, g_ini);
+        {   char t[256], *q = t; dwN = 0;   /* (496) */
+            GetPrivateProfileStringA("Action", "DashMotionByWeapon", "", t, sizeof(t), g_ini);
+            while (*q && dwN < 16) { char *e; long a = strtol(q, &e, 10), b; if (e == q) { q++; continue; } q = e; if (*q != ':') continue; b = strtol(q + 1, &e, 10); q = e;
+                if (a >= 0 && a <= 0x7C && b > 0 && b < 0xFFFF) { dwType[dwN] = (int)a; dwMot[dwN] = (int)b; dwN++; } }
+            if (dwN) mod_log("[設定] (496) 武器ごとの チャージ中の □ の行き先 %d 件", dwN);
+        }
+        {   /* (490) [AICombo] */
+            int *pv[9] = {&cbCharge, &cbDash, &cbEx, &cbMusou, &cbAwaken, &cbDelay, &cbTenshin, &cbMinStep, &cbTsDelay}; static const char *kn[9] = {"ChargePct", "DashPct", "ExPct", "MusouPct", "AwakenPct", "DelayFrames", "TenshinPct", "MinStep", "TenshinDelay"}; int q;
+            cbOn = GetPrivateProfileIntA("AICombo", "Enable", 0, g_ini) != 0;
+            for (q = 0; q < 9; q++) { int v = (int)GetPrivateProfileIntA("AICombo", kn[q], *pv[q], g_ini); if (v < 0 || v > (q == 5 ? 120 : 100)) { mod_log("[エラー] [AICombo] %s の値(%d)。既定 %d にします。", kn[q], v, *pv[q]); continue; } *pv[q] = v; }
+            {   int s3; for (s3 = 0; s3 < 8; s3++) {   /* (497) StepN=チャージ,無影脚・ダッシュ,無双,覚醒(%)。無ければ 2〜5 段 = 上の値、1・6 段〜 = 0 */
+                    char key[16], t[64]; int v[5], nv; snprintf(key, sizeof(key), "Step%d", s3);
+                    if (s3 >= 2 && s3 <= 5) { v[0] = cbCharge; v[1] = cbDash; v[2] = cbEx; v[3] = cbMusou; v[4] = cbAwaken; } else v[0] = v[1] = v[2] = v[3] = v[4] = 0;
+                    GetPrivateProfileStringA("AICombo", key, "", t, sizeof(t), g_ini);
+                    nv = t[0] ? sscanf(t, "%d ,%d ,%d ,%d ,%d", &v[0], &v[1], &v[2], &v[3], &v[4]) : 0;
+                    if (nv == 4) { v[4] = v[3]; v[3] = v[2]; v[2] = cbEx; }   /* (498) 4 つの古い書き方 = チャージ, 無影脚, 無双, 覚醒(EX は ExPct) */
+                    { int q3; for (q3 = 0; q3 < 5; q3++) cbStepP[s3][q3] = v[q3] < 0 ? 0 : v[q3] > 100 ? 100 : v[q3]; }
+                } }
+            if (cbOn) mod_log("[設定] (490) AI のコンボ: チャージ %d%% / 無影脚・ダッシュ %d%% / EX %d%% / 無双 %d%% / 覚醒 %d%%(遅らせ %d フレーム)/ (492) やられ中の転身 %d%%", cbCharge, cbDash, cbEx, cbMusou, cbAwaken, cbDelay, cbTenshin);
+        }
+        tnMot = (int)GetPrivateProfileIntA("Action", "Tenshin", 0, g_ini); tnOn = tnMot > 0 && tnMot < 0xFFFF && mvN > 0;   /* (442) */
+        epOn = GetPrivateProfileIntA("Debug", "EditProbe", 0, g_ini) != 0;      /* (427) */
+        stOn = GetPrivateProfileIntA("Step", "Enable", 0, g_ini) != 0;           /* (429) ステップ回避(試し) */
+        stWhen = GetPrivateProfileIntA("Step", "When", 7, g_ini) & 7;            /* 1 = 立ち・移動・ガード、2 = コンボ中、4 = 地上のやられ中 */
+        stMotion = GetPrivateProfileIntA("Step", "Motion", 867, g_ini);          /* 出す動作 */
+        stDir = (int)GetPrivateProfileIntA("Step", "MotionDir", -1, g_ini) >= 0 ? 1 : -1;   /* (431) UINT のまま比べて いつも 1 になっていた */   /* その動作が 前へ動く(1)か 後ろへ(-1)か */
+        stNoStick = (int)GetPrivateProfileIntA("Step", "NoStick", -1, g_ini) >= 0 ? 1 : -1; /* スティック無しの時 前(1)/ 後ろ(-1) */
+        if (stMotion < 0 || stMotion > 0xFFFE) stMotion = 867;
+        {   static const char *kn[4] = {"MotionFwd", "MotionBack", "MotionLeft", "MotionRight"}; static const int dv[4] = {867, 14, 15, 16}; int k3;   /* (430) */
+            for (k3 = 0; k3 < 4; k3++) { stMot[k3] = (int)GetPrivateProfileIntA("Step", kn[k3], dv[k3], g_ini); if (stMot[k3] < -1 || stMot[k3] > 0xFFFE) stMot[k3] = dv[k3]; }
+            stPush = GetPrivateProfileIntA("Step", "Push", 1, g_ini) != 0;
+            stDist = GetPrivateProfileIntA("Step", "Distance", 400, g_ini); if (stDist < 0 || stDist > 3000) stDist = 400;
+            stMs = GetPrivateProfileIntA("Step", "Ms", 250, g_ini); if (stMs < 50 || stMs > 2000) stMs = 250;
+            stFace = GetPrivateProfileIntA("Step", "FaceTarget", 1, g_ini) != 0;
+            stLR = GetPrivateProfileIntA("Step", "SwapLR", 0, g_ini) ? -1 : 1;
+            {   static const char *sn[4] = {"SpeedFwd", "SpeedBack", "SpeedLeft", "SpeedRight"}; static const char *sd[4] = {"1.0", "1.0", "1.0", "1.0"};   /* (436) 既定は 速くしない(432 の時の見た目) */ int k5; char v5[32];
+                for (k5 = 0; k5 < 4; k5++) { GetPrivateProfileStringA("Step", sn[k5], sd[k5], v5, sizeof(v5), g_ini); stSpd[k5] = (float)atof(v5); if (!(stSpd[k5] >= 0.1f && stSpd[k5] <= 6.0f)) stSpd[k5] = (float)atof(sd[k5]); } }   /* (433) 動作の速さの倍率(動きの速さ = 動く距離も) */
+            stNoHit = GetPrivateProfileIntA("Step", "NoHit", 1, g_ini) != 0;   /* (434) ステップの動作の当たりを無くす */
+            stCool = GetPrivateProfileIntA("Step", "Cooldown", 250, g_ini); if (stCool > 3000) stCool = 250;   /* (434) 次に出せるまで(ミリ秒) */
+            {   int ah = (int)GetPrivateProfileIntA("Step", "AirHeight", 60, g_ini); stAirH = (float)(ah < 5 || ah > 1000 ? 60 : ah); }   /* (434) 地面からこれ以上 高いと空中 */
+            stHoldMs = (int)GetPrivateProfileIntA("Step", "HoldMs", 400, g_ini); if (stHoldMs < 0 || stHoldMs > 3000) stHoldMs = 400; }
+        if (stOn) mod_log("[設定] (430) ステップ回避(試し): L1 + × で 前 %d / 後ろ %d / 左 %d / 右 %d(-1 = 動作を変えない)、出せる時 %d、自分で動かす %d(%d を %d ミリ秒)、ターゲットを向く %d",
+                          stMot[0], stMot[1], stMot[2], stMot[3], stWhen, stPush, stDist, stMs, stFace);
         roamProbe = GetPrivateProfileIntA("Debug", "RoamProbe", 0, g_ini) != 0;   /* (361) */
         lsAfter = GetPrivateProfileIntA("AI", "LargeStratagemAfterSec", -1, g_ini); if (lsAfter < -1 || lsAfter > 7200) lsAfter = -1;   /* (362) */
         lsProbe = GetPrivateProfileIntA("Debug", "LargeStratagemProbe", 0, g_ini) != 0;   /* (377) */
@@ -800,6 +1511,8 @@ static void load_config(void)
             if (lsBaseMul[0] > 10) lsBaseMul[0] = 10; if (lsBaseMul[1] > 10) lsBaseMul[1] = 10; }
         lsIv = GetPrivateProfileIntA("AI", "LargeStratagemIntervalSec", -1, g_ini); if (lsIv < -1 || lsIv > 3600) lsIv = -1;   /* (363) */
         bgProbe = GetPrivateProfileIntA("Debug", "BgmProbe", 0, g_ini) != 0;   /* (363) */
+        tpOn = GetPrivateProfileIntA("Debug", "TurnProbe", 0, g_ini) != 0;   /* (504) */
+        br_load();   /* (420) [BgmRandom] */
         mbMode = GetPrivateProfileIntA("Mod", "MusouOnly1", 0, g_ini); if (mbMode < 0 || mbMode > 3) mbMode = 0;   /* (362) */
         {   char m2[128], *q = m2; mbN = 0;
             GetPrivateProfileStringA("Mod", "BlockMusouConds", "103,104", m2, sizeof(m2), g_ini);   /* (363) 動作の番号は武器ごとに違うので 条件の番号で止める */
@@ -1333,6 +2046,22 @@ static void load_config(void)
             }
             camColOff = camColCfg == 0;
             camGndOff = GetPrivateProfileIntA("Camera", "TerrainCollision", 1, g_ini) == 0;   /* (268) */
+            {   char t3[32];   /* (424) 上下の向きを戻さない / 空中で見下ろす */
+                cpReturn = GetPrivateProfileIntA("Camera", "PitchReturn", 1, g_ini) != 0;
+                cpHoldOn = GetPrivateProfileIntA("Camera", "PitchHold", cpReturn ? 0 : 1, g_ini) != 0;   /* (441) 走る・攻撃で 縦が水平に戻るのを止める */
+                cpAir = GetPrivateProfileIntA("Camera", "AirFollow", 0, g_ini) != 0;
+                GetPrivateProfileStringA("Camera", "AirTilt", "-0.8", t3, sizeof(t3), g_ini); cpAirTilt = (float)atof(t3);
+                GetPrivateProfileStringA("Camera", "AirSpeed", "8", t3, sizeof(t3), g_ini); cpAirSpd = (float)atof(t3);
+                cpAirDelay = GetPrivateProfileIntA("Camera", "AirDelayMs", 150, g_ini);
+                GetPrivateProfileStringA("Camera", "DownPullBack", "1", t3, sizeof(t3), g_ini); cpPull = (float)atof(t3);   /* (426) */
+                GetPrivateProfileStringA("Camera", "DownPullStart", "-0.45", t3, sizeof(t3), g_ini); cpPullSt = (float)atof(t3);
+                if (cpPull < 0.5f || cpPull > 4.0f) cpPull = 1.0f;
+                if (cpPullSt < -0.95f || cpPullSt > 0.2f) cpPullSt = -0.45f;
+                if (cpPull != 1.0f) mod_log("[設定] (426) カメラ: 縦 %.2f より見下ろすほど 離す(一番下で ×%.2f)", cpPullSt, cpPull);
+                if (cpAirTilt < -0.96f || cpAirTilt > 0.26f) cpAirTilt = -0.8f;   /* (425) − = 見下ろす(縦の範囲 −0.96〜0.26) */
+                if (cpAirSpd < 1 || cpAirSpd > 120) cpAirSpd = 8;
+                if (cpAirDelay < 0 || cpAirDelay > 3000) cpAirDelay = 150;
+                if (!cpReturn || cpAir) mod_log("[設定] (424) カメラ: 上下の向きを%s、空中で飛ばされた時 %s(傾き %.2f、速さ %.0f、%d ミリ秒後)", cpReturn ? "戻す(ゲームのまま)" : "戻さない", cpAir ? "見下ろす" : "ゲームのまま", cpAirTilt, cpAirSpd, cpAirDelay); }
             if (camGndOff) mod_log("[設定] カメラを回す時の 地形(壁)の高さの判定を切る");
             if (camColOff) mod_log("[設定] カメラの壁の当たり判定を切る");
             cfg.sqProbe = GetPrivateProfileIntA("Debug", "SquadProbe", 0, g_ini);   /* (190) */
@@ -1343,8 +2072,8 @@ static void load_config(void)
             {   char ft1[8]; GetPrivateProfileStringA("Debug", "FindText", "", ft1, sizeof(ft1), g_ini); ftOn = ft1[0] != 0; }   /* (295) */
             apOn = GetPrivateProfileIntA("Debug", "AtkProbe", 0, g_ini) != 0;      /* (209) */
             {   char t2[256], *q; double v2;   /* (212) [AtkRange] 空中チャージ攻撃(ATK の記録 lp0 bit0)の 効果技の範囲 lp54 横 / lp56 縦 の倍率 */
-                GetPrivateProfileStringA("AtkRange", "AirChargeWidth", "1", t2, sizeof(t2), g_ini); v2 = atof(t2); acW = (v2 > 0 && v2 <= 20) ? v2 : 1.0;
-                GetPrivateProfileStringA("AtkRange", "AirChargeHeight", "1", t2, sizeof(t2), g_ini); v2 = atof(t2); acH = (v2 > 0 && v2 <= 20) ? v2 : 1.0;
+                GetPrivateProfileStringA("AtkRange", "AirChargeWidth", "1", t2, sizeof(t2), g_ini); v2 = atof(t2); acW = (v2 > 0 && v2 <= 20) ? v2 : 1.0; if (!(v2 > 0 && v2 <= 20)) mod_log("[エラー] [AtkRange] AirChargeWidth は 0〜20 で指定してください(%s)。1 にします。", t2);
+                GetPrivateProfileStringA("AtkRange", "AirChargeHeight", "1", t2, sizeof(t2), g_ini); v2 = atof(t2); acH = (v2 > 0 && v2 <= 20) ? v2 : 1.0; if (!(v2 > 0 && v2 <= 20)) mod_log("[エラー] [AtkRange] AirChargeHeight は 0〜20 で指定してください(%s)。1 にします。", t2);
                 (void)q;
                 if (acW != 1.0 || acH != 1.0) mod_log("[設定] 空中攻撃の効果の範囲: 横 ×%.2f / 縦 ×%.2f", acW, acH);
             }
@@ -1359,8 +2088,37 @@ static void load_config(void)
                 if (demoSec) mod_log("[設定] デモプレイの長さ %d 秒", demoSec);
             }
             wpnOn = GetPrivateProfileIntA("Chaos", "RandomWeapon", 0, g_ini) != 0;   /* (194) */
-            wpnTier = GetPrivateProfileIntA("Chaos", "RandomWeaponTier", 3, g_ini);
-            if (wpnTier < 1 || wpnTier > 10) wpnTier = 3;
+            eqProbe = GetPrivateProfileIntA("Debug", "EquipProbe", 0, g_ini) != 0;   /* (391) */
+            {   /* (391) 1〜16、「4-9」のような範囲も(武器の種類ごとに 16 本、11〜16 番目は固有の武器) */
+                char t[32]; int a = 3, b = -1;
+                GetPrivateProfileStringA("Chaos", "RandomWeaponTier", "3", t, sizeof(t), g_ini);
+                if (sscanf(t, "%d-%d", &a, &b) < 2) b = a;
+                if (a < 1 || a > 16) a = 3; if (b < a || b > 16) b = a;
+                wpnTier = a; wpnTierHi = b;
+            }
+            { int k2; for (k2 = 0; k2 < 2; k2++) {   /* (391) [Chaos] FixedWeapon(フリーモード)/ FixedWeaponRaid(勝ち抜き): 武将の得意武器の 天・地 を 2 本に */
+                static const char *kf[2] = {"FixedWeapon", "FixedWeaponRaid"}, *kr[2] = {"FixedWeaponRank", "FixedWeaponRankRaid"};
+                fxwOn[k2] = GetPrivateProfileIntA("Chaos", kf[k2], 0, g_ini) != 0;
+                fwRank[k2] = GetPrivateProfileIntA("Chaos", kr[k2], 4, g_ini);
+                if (fwRank[k2] < 0 || fwRank[k2] > 16) fwRank[k2] = 4;
+                if (fwRank[k2] < 1) fwRank[k2] = 4;
+                if (fxwOn[k2]) mod_log("[設定] (392) %s: 戦場に入る時に 得意武器の %d 番目(種類の中の順、RandomWeaponTier と同じ)の 天・地 を装備", k2 ? "勝ち抜き" : "フリーモード", fwRank[k2]);
+            } }
+            {   /* (392) [ItemEquip] ID=種類,…(6 つまで、0〜29)/ Mode: 0 = 使わない、1 = 武将が変わった時・空の時、2 = 準備画面に入るたび。フリーモードの準備画面で装備する(固定はしない) */
+                char t[128], *q = t;
+                GetPrivateProfileStringA("ItemEquip", "ID", "", t, sizeof(t), g_ini);
+                ieN = 0;
+                while (*q && ieN < 6) { char *e; long v = strtol(q, &e, 10); if (e == q) { q++; continue; } q = e; if (v >= 0 && v <= 29) ieItem[ieN++] = (BYTE)v; }
+                ieMode = GetPrivateProfileIntA("ItemEquip", "Mode", 1, g_ini); if (ieMode < 0 || ieMode > 2) ieMode = 1;
+                ieCarry = GetPrivateProfileIntA("ItemEquip", "Carry", 1, g_ini) != 0;   /* (399) */
+                if (!ieN && ieCarry && ieMode) mod_log("[設定] (399) フリーモード: 武将を変えた時に 前の武将の装備アイテムを引き継ぐ");
+                if (ieN && ieMode) mod_log("[設定] (392) フリーモードの準備画面で 装備アイテム %d 個を装備(%s)", ieN, ieMode == 2 ? "準備画面に入るたび" : "武将が変わった時・空の時");
+                csOn = GetPrivateProfileIntA("Conquest", "RestoreStratagems", 1, g_ini); if (csOn < 0 || csOn > 2) csOn = 1;
+                csProbe = GetPrivateProfileIntA("Debug", "StratagemProbe", 0, g_ini) != 0;   /* (393) */
+                ieScanCfg = GetPrivateProfileIntA("Debug", "ItemScan", 0, g_ini) != 0;   /* (397) */
+                mv_load(); pu_load();   /* (406) */
+                if (csProbe) mod_log("[設定] (393) 争覇の秘計の場所の調べ(DW8E_StratagemProbe.txt)");
+            }
             if (wpnOn) mod_log("[設定] 戦場に入る時に 2 本の武器をランダムに(種類ごとに %d 番目の武器、天地人はランダム)", wpnTier);
             {   /* (192) [Mod] EnemyOfficerEscortSize / EnemyBaseEscortSize / EnemyRoamingEscortSize: 敵の随伴の部隊の人数の倍率(1 部隊 30 人まで) */
                 static const char *ek[3] = {"EnemyOfficerEscortSize", "EnemyBaseEscortSize", "EnemyRoamingEscortSize"};
@@ -1376,7 +2134,7 @@ static void load_config(void)
                 if (escMul[0] != 1 || escMul[1] != 1 || escMul[2] != 1)
                     mod_log("[設定] 敵の随伴の人数: 武将 ×%.2f / 拠点兵長 ×%.2f / 遊撃隊長 ×%.2f(1 部隊 30 人まで、戦場の人数 %d まで)", escMul[0], escMul[1], escMul[2], escLimit);
             }
-            if (gwMode < 0 || gwMode > 12) gwMode = 0;   /* (303) 12 = プレイヤーの情報の 配偶者 +0x229A / 義兄弟 +0x229C〜 を読む所・書く所 */   /* (290) 11 = 増援 TypeID 29 の 武将 +0x64 / 枠 +0x1C / 状態 +0x18 と TypeID 9 の 武将 +0x64 */   /* (277) 10 = プレイヤーの性別(武将の記録 +0x13)を読む所 */   /* (263) 7 / 8 を足したのに 6 までで切っていた */   /* (253) 6 = プレイヤーのキャラの物 +0x40C / +0x45C(今の武器)に書く所 */   /* (240) 5 = 一番多い組の 最初と最後の隊員の 600 番 +0x24 / +0x28 に書く所 */   /* (239) 4 = 近くの敵の拠点の兵の組の +0x110 / +0x114 / +0x118 / +0x120 */   /* (184) 0 以外 = 疲労と拠点の持ち主 */
+            if (gwMode < 0 || gwMode > 16) gwMode = 0;   /* (471) 16 = 体型のバー */   /* (456) 15 = エディットの写しの部品 */   /* (429) 14 = エディットの性別 */   /* (392) 13 = プレイヤーの武将の記録の 秘計 6 枠(+0x2E〜、+0x2C / +0x30 の 4 バイト)に書く所 */   /* (303) 12 = プレイヤーの情報の 配偶者 +0x229A / 義兄弟 +0x229C〜 を読む所・書く所 */   /* (290) 11 = 増援 TypeID 29 の 武将 +0x64 / 枠 +0x1C / 状態 +0x18 と TypeID 9 の 武将 +0x64 */   /* (277) 10 = プレイヤーの性別(武将の記録 +0x13)を読む所 */   /* (263) 7 / 8 を足したのに 6 までで切っていた */   /* (253) 6 = プレイヤーのキャラの物 +0x40C / +0x45C(今の武器)に書く所 */   /* (240) 5 = 一番多い組の 最初と最後の隊員の 600 番 +0x24 / +0x28 に書く所 */   /* (239) 4 = 近くの敵の拠点の兵の組の +0x110 / +0x114 / +0x118 / +0x120 */   /* (184) 0 以外 = 疲労と拠点の持ち主 */
             cfg.fpOn[0] = GetPrivateProfileIntA("FreeMode", "RandomUnique", 1, g_ini) != 0;   /* (169) */
             cfg.fpOn[1] = GetPrivateProfileIntA("FreeMode", "RandomGeneric", 1, g_ini) != 0;
             cfg.fpOn[2] = GetPrivateProfileIntA("FreeMode", "RandomCustom", 1, g_ini) != 0;
@@ -1798,6 +2556,13 @@ static void load_config(void)
         if (cfg.baseCapEnemy < 0 || cfg.baseCapEnemy > 10) { mod_log("[エラー] [BaseCapture] EnemySpeed は 0〜10 で指定してください(%s)。1 にします。", t); cfg.baseCapEnemy = 1; }
         if (cfg.baseCapAlly != 1 || cfg.baseCapEnemy != 1)
             mod_log("[設定] AI の武将が拠点を攻める速さ: 味方の武将 ×%.2f / 敵の武将 ×%.2f", cfg.baseCapAlly, cfg.baseCapEnemy);
+    }
+    {   /* (481) [BaseCapture] InBaseKill / InBaseKillPerAlly / InBaseKillMax: 自分が拠点の中にいる時、その拠点の兵を倒した時に減らす耐久力の倍率 = InBaseKill + 同じ拠点にいる味方の武将 × InBaseKillPerAlly(上限 InBaseKillMax) */
+        char t[64];
+        GetPrivateProfileStringA("BaseCapture", "InBaseKill", "1", t, sizeof(t), g_ini); bkBase = atof(t); if (!(bkBase >= 0 && bkBase <= 20)) bkBase = 1;
+        GetPrivateProfileStringA("BaseCapture", "InBaseKillPerAlly", "0", t, sizeof(t), g_ini); bkPer = atof(t); if (!(bkPer >= 0 && bkPer <= 10)) bkPer = 0;
+        GetPrivateProfileStringA("BaseCapture", "InBaseKillMax", "5", t, sizeof(t), g_ini); bkMax = atof(t); if (!(bkMax >= 0 && bkMax <= 50)) bkMax = 5;
+        if (bkBase != 1 || bkPer != 0) mod_log("[設定] (481) 拠点の中で倒した時の耐久力: ×%.2f + 味方の武将 × %.2f(上限 ×%.2f)", bkBase, bkPer, bkMax);
     }
     /* [Camera]: 開発2の dw8e_camera_editor_mod.py が書き換えていた8つのカメラ距離(FOV)の数値を統合する。
        既定値はゲーム本来の値(FOV65)。1つでも違う値を指定すると、その8箇所をまとめて書き換える。 */
@@ -2253,6 +3018,10 @@ DWORD __cdecl near_pick(DWORD ctl)
             esc = 1;   /* (243) EscortNearRange: 護衛の武将は この距離以内の敵の武将だけ */
         }
     }
+    if (ui_attacking(idx)) {   /* (505) 攻撃・無双の間は 今の相手(プレイヤーも)を続ける。弓の無双の途中で 別の武将へ向き直っていた */
+        DWORD cur = rdw(self + 0x90);
+        if (cur >= tbl && cur < tbl + 150 * 0xE8 && !((cur - tbl) % 0xE8) && cur != self && (*(volatile BYTE *)(cur + 0xD0) & 1) && !(sdOn && part_dead(base0, (cur - tbl) / 0xE8)) && isEnemy(self, cur)) { npKeepAtk++; return cur; }
+    }
     now = GetTickCount();
     best = esc ? escNearR * escNearR : aiNearRange * aiNearRange;
     {   /* プレイヤーを候補から外す時の番号(1P / 2P) */
@@ -2475,6 +3244,7 @@ void __cdecl ab_btnStat(DWORD src, DWORD who, DWORD lo, DWORD hi)
         if ((tgPadBit < 32 ? lo >> tgPadBit : hi >> (tgPadBit - 32)) & 1) plGuardT = now;   /* (280) ガードを押している */
     }
     if (src == 2 && who && who == abInputSeen && !abOn && (lo & 0x10)) swPadT = GetTickCount();   /* (255) 切り替えのボタン */
+    if (src == 2 && who && who == abInputSeen && !abOn) { plPadLo = lo; plPadHi = hi; plPadT = GetTickCount(); }   /* (427) */
     if (src == 2 && who && who == abInputSeen && !abOn && cfg.tgDbl) {   /* (250) */
         DWORD now = GetTickCount(), g = (tgPadBit < 32 ? lo >> tgPadBit : hi >> (tgPadBit - 32)) & 1;
         tgPadT = now;
@@ -2861,6 +3631,7 @@ static void idle_sample(void)
         if (!id_t0[i] || dx * dx + dz * dz > 100.0f * 100.0f) { id_x[i] = x; id_z[i] = z; id_t0[i] = now; continue; }
         if (now - id_t0[i] < (DWORD)cfg.idleSec * 1000) continue;
         id_t0[i] = now;
+        if (ui_attacking(i)) { idKeepAtk++; continue; }   /* (505) その場で出し続ける技(弓の無双など)の間は 立ったままでも選び直させない */
         army = ea_unitArmy(base0, u);
         if (army < 0) continue;
         for (j = 0; j < 150 && !foe; j++) {   /* 2000 以内に敵がいる時だけ(拠点で待っているだけの武将には触らない) */
@@ -3098,7 +3869,7 @@ static void npc_unstuck(void)
 /* (207) AI に歩く向きを出させる(ガードしたまま横・後ろへ)。AI の向き(0〜2π、6.28 = 無し)と 相手の方の角度(+632840、体の向き +0x44 と同じ)の関係を
    相手に近づく行動 0x47 の間に学ぶ(a − 角度 と a + 角度 の どちらが一定か)。fd_until[i] の間 相手の方 + fd_off[i] へ歩かせる */
 extern float __cdecl face_angle_call(DWORD fn, DWORD tgt, DWORD self);
-DWORD fd_until[150]; float fd_off[150];
+DWORD fd_until[150]; float fd_off[150]; BYTE fd_src[150]; DWORD tpLo[150];   /* (504) fd_src = 歩かせた理由(向きの調べ) */
 static double cal_c[2], cal_s[2]; static DWORD cal_n, fd_cnt, fd_fail;
 static float stk_wrap(float a) { while (a < 0.0f) a += 6.2831853f; while (a >= 6.2831853f) a -= 6.2831853f; return a; }
 static int tgt_angle(DWORD unit, DWORD ut, float *ang, float *dist)
@@ -3392,8 +4163,8 @@ static void gm_step(DWORD base0, DWORD idx, DWORD *lo)
     ty = m < 600 ? rdw(base0 + 0x1B7C0 + m * 0x268 + 0x44) : 999;
     if (!((ty >= 1 && ty <= 10) || (ty >= 21 && ty <= 40))) return;
     {   int r = mod_rand() % 100;
-        if (r < gmSide) { fd_off[idx] = (mod_rand() & 1) ? 1.5708f : -1.5708f; gm_cnt[0]++; }
-        else if (r < gmSide + gmBack) { fd_off[idx] = 3.14159f; gm_cnt[1]++; }
+        if (r < gmSide) { fd_off[idx] = (mod_rand() & 1) ? 1.5708f : -1.5708f; gm_cnt[0]++; fd_src[idx] = 1; }
+        else if (r < gmSide + gmBack) { fd_off[idx] = 3.14159f; gm_cnt[1]++; fd_src[idx] = 2; }
         else { gm_cnt[2]++; return; }
         fd_until[idx] = now + (DWORD)gmMs;
     }
@@ -3443,7 +4214,7 @@ static void hz_step(DWORD base0, DWORD unit, DWORD idx, DWORD *lo)
         if (!start) return;
         if (start == 2) hz_until[idx] = now + (DWORD)hzRetreatMs;
         if (mod_rand() % 100 < hzGuard || us[idx].phase) { hz_kind[idx] = 1; hz_cnt[2]++; }
-        else { hz_kind[idx] = 2; fd_off[idx] = 3.14159f; fd_until[idx] = hz_until[idx]; }   /* (207) ガードしたまま相手から離れる */
+        else { hz_kind[idx] = 2; fd_off[idx] = 3.14159f; fd_until[idx] = hz_until[idx]; fd_src[idx] = 3; }   /* (207) ガードしたまま相手から離れる */
         *lo &= ~0x0Fu;
         *lo |= 0x10000020u;
     }
@@ -3879,6 +4650,19 @@ void __cdecl am_extra(DWORD unit, DWORD *lo)
         asw_filter(unit, idx, lo);
     }
 }
+/* (480) [Action] AiLandAttack(%): AI が 空中チャージ攻撃の着地(1237 / 1238)に入ったら その確率で 始めの 0.3 秒 □ を押す(無影脚 / mod のダッシュ攻撃の行が出る) */
+DWORD lsPressN; static DWORD lsAct[150], lsUntil[150];
+static void ls_step(DWORD unit, DWORD idx, DWORD *lo)
+{
+    DWORD tbl = rdw(g_base + A(0x9C3A28)), si = rdw(unit + 0x7C), obj, a40, act, now = GetTickCount();
+    if (!tbl || si >= 0x96 || idx >= 150) return;
+    obj = rdw(tbl + 0xDC + si * 4); a40 = obj ? rdw(obj + 0x40) : 0; act = a40 ? rdw(a40) : 0xFFFFFFFF;
+    if (act != lsAct[idx]) {
+        lsAct[idx] = act; lsUntil[idx] = 0;
+        if ((act == 1237 || act == 1238) && (int)(rand() % 100) < lsPct) lsUntil[idx] = now + 300;
+    }
+    if (lsUntil[idx] && (int)(lsUntil[idx] - now) > 0) { if (!(*lo & 0x1)) lsPressN++; *lo |= 0x1 | 0x800000u; }
+}
 static void am_extra_in(DWORD unit, DWORD *lo)
 {
     DWORD b9 = rdw(g_base + A(0x9C39C8)), base0 = rdw(g_base + A(0x9C39E0)), ut, idx;
@@ -3899,6 +4683,7 @@ static void am_extra_in(DWORD unit, DWORD *lo)
         }
     }
     if ((afAiOn[0] || afAiOn[1]) && base0) af_ai(unit, idx, lo);   /* (261) */
+    /* (483) ls_step は使わない(着地中は AI がボタンを書かない)。dc_inject のボタン無しの行で出す */
     if (swProbe && base0 && near_isOfficerC(base0, idx)) sw_probe(unit, idx, lo);   /* (248) (253) キャラの物 +0x40D で見る */
     /* (89→90) 受け身できずに飛ばされ続けている武将: 体の状態 0x19(空中)を見た時刻で数える(ゲームのスレッドなので +5EF7A0 を呼べる)。
        (89) は「毎フレーム続けて 0x19」を数えていたが、この関数は AI がボタンを書く時にしか呼ばれず、追い打ちの度に状態も揺れるので届かなかった。
@@ -3928,6 +4713,7 @@ static void am_extra_in(DWORD unit, DWORD *lo)
     if (aeMs) ae_btn(unit, idx, lo);   /* (208) 空中でやられ続ける対策 */
     if (rgOn && base0 && !hz_until[idx]) rg_step(base0, unit, idx, lo);   /* (216) 相手の攻撃にガード */
     if ((gxMs[0] || gxMs[1]) && base0) gx_step(base0, idx, lo);   /* (276) ガードし続けるのを止める */
+    tpLo[idx] = *lo;   /* (504) 向きの調べ */
     /* (388) 386 の「mod のボタンも 押してから 0.4 秒 向き続ける」は ゲームの向きと取り合って その場で高速に反転したので やめた。
        代わりに ReactCombo / GuardBreak の始めと 0.7 秒ごとに 1 回だけ 相手の方へ向ける(fsReq → face_target) */
     if (am_delay[idx]) {   /* 受け身が済むまで待つ */
@@ -4341,17 +5127,18 @@ static LONG CALLBACK gw_veh(EXCEPTION_POINTERS *ep)
         if (gwN >= GWW_MAX) { gwOther++; return EXCEPTION_CONTINUE_EXECUTION; }
         memset(&gwTab[k], 0, sizeof(GwHit)); gwTab[k].eip = e; gwTab[k].kind = d; gwN++;
         {   DWORD *sp = (DWORD *)c->Esp, j; int n = 0;
-            for (j = 0; j < 96 && n < 3; j++) {
+            for (j = 0; j < 200 && n < 3; j++) {
                 DWORD x;
                 if (IsBadReadPtr(sp + j, 4)) break;
                 x = sp[j];
-                if (x > g_base + 0x1000 && x < g_base + 0x900000) gwTab[k].ret[n++] = x - g_base;
+                if (gwMode == 16 ? fl_isRet(x) : (x > g_base + 0x1000 && x < g_base + 0x900000)) gwTab[k].ret[n++] = x - g_base;   /* (471) 16 は 呼び出しの次の番地らしい物だけ */
             }
         }
     }
     gwTab[k].cnt++;
     gwTab[k].oldv = gwPrev[d];
-    if (gwMode == 3 || gwMode == 4 || gwMode == 10 || gwMode == 12) return EXCEPTION_CONTINUE_EXECUTION;   /* (223) 読みも見張るので、ここで番地を読むと また止まって 繰り返し(222 のスタックあふれ) */
+    if (gwMode == 16 && gwWrites > 300000) c->Dr7 = 0;   /* (471) 多すぎたら このスレッドの見張りをやめる(落ちないように) */
+    if (gwMode == 3 || gwMode == 4 || gwMode == 10 || gwMode == 12 || gwMode == 14 || gwMode == 15 || gwMode == 16) return EXCEPTION_CONTINUE_EXECUTION;   /* (223) 読みも見張るので、ここで番地を読むと また止まって 繰り返し(222 のスタックあふれ) */
     gwTab[k].newv = (gwMode >= 2) ? *(volatile DWORD *)gwAddr[d] : *(volatile BYTE *)gwAddr[d];
     gwPrev[d] = gwTab[k].newv;
     return EXCEPTION_CONTINUE_EXECUTION;
@@ -4433,6 +5220,27 @@ static void gw_tick(void)
             memset(ad, 0, sizeof(ad));
             if (recs && id >= 0 && id <= 0x836) ad[0] = recs + id * 0xD4 + 0x13;
         }
+        if (gwMode == 14) {   /* (428) エディット: F10 で見つけた 武将の エディットの表 +0x00(bit1 = 女)・+0xD3(性別)・武将の記録 +0x13 を 読む所 */
+            memset(ad, 0, sizeof(ad));
+            ad[0] = epAd[0]; ad[1] = epAd[1]; ad[2] = epAd[2];
+        }
+        if (gwMode == 15) {   /* (456) エディットの画面の 作業用の写し [9C38A4]+0x44600: +0x00(性別 bit1、1 バイト)・+0x10〜+0x13・+0x18〜+0x1B・+0x1C〜+0x1F(部品の枠 +0x12〜 の word)を 読み書きする所 = 部品から 見た目(モデル)を決める所を探す */
+            DWORD et = rdw(g_base + A(0x9C38A4)), w = epRec ? epRec : et ? et + 0x44600 : 0;   /* (457) F10 で見つけた 編集中の武将の表(無ければ 作業用の写し) */
+            memset(ad, 0, sizeof(ad));
+            if (w && !IsBadReadPtr((void *)w, 0xD8)) { ad[0] = w; ad[1] = w + 0x10; ad[2] = w + 0x18; ad[3] = w + 0x1C; }
+        }
+        if (gwMode == 16) {   /* (471) 体型のバー: F10 で見つけた 編集中の武将の表 +0x61 頭の大きさ・+0x62 太さ・+0x64 腕の長さ・+0x65 腰の高さ(1 バイト、読み書き)*/
+            memset(ad, 0, sizeof(ad));
+            {   /* (473) F10 が無くても エディット画面の今の武将([[9C3CD4]] 番目)を使う */
+                DWORD et = rdw(g_base + A(0x9C38A4)), pe = rdw(g_base + A(0x9C3CD4)), idx = (pe && !IsBadReadPtr((void *)pe, 4)) ? *(volatile DWORD *)pe : 0xFFFFFFFF;
+                if (et && idx < 850) epRec = et + idx * 0xD8;
+            }
+            if (epRec && !IsBadReadPtr((void *)epRec, 0xD8)) { ad[0] = epRec + 0x61; ad[1] = epRec + 0x62; ad[2] = epRec + 0x64; ad[3] = epRec + 0x65; }
+        }
+        if (gwMode == 13) {   /* (392) 秘計 6 枠 */
+            memset(ad, 0, sizeof(ad));
+            if (recs && id >= 0 && id <= 0x836) { ad[0] = recs + id * 0xD4 + 0x5C; ad[1] = recs + id * 0xD4 + 0x60; }   /* (394) 秘計は +0x5C〜+0x61 */
+        }
         if (gwMode == 12) {   /* (303) 配偶者 +0x229A(2 バイト)/ 義兄弟 +0x229C・+0x229E(4 バイト) */
             memset(ad, 0, sizeof(ad));
             if (pi) { ad[0] = pi + 0x229A; ad[1] = pi + 0x229C; }
@@ -4471,7 +5279,7 @@ static void gw_tick(void)
                 c.Dr7 = 0;
                 for (i = 0; i < 4; i++) {
                     *dr[i] = ad[i];
-                    if (ad[i]) c.Dr7 |= (1u << (2 * i)) | ((gwMode == 3 || gwMode == 4 || gwMode == 10 || gwMode == 12 ? 3u : 1u) << (16 + 4 * i)) | ((gwMode == 10 || (i == 0 && gwMode < 2) ? 0u : (gwMode == 12 && i == 0) ? 1u : 3u) << (18 + 4 * i));   /* (222) 3 = 読み書き */   /* 書き込み、疲労 1 バイト / 持ち主 4 バイト */
+                    if (ad[i]) c.Dr7 |= (1u << (2 * i)) | ((gwMode == 3 || gwMode == 4 || gwMode == 10 || gwMode == 12 || gwMode == 14 || gwMode == 15 || gwMode == 16 ? 3u : 1u) << (16 + 4 * i)) | ((gwMode == 10 || gwMode == 14 || gwMode == 16 || (i == 0 && (gwMode < 2 || gwMode == 15)) ? 0u : (gwMode == 12 && i == 0) ? 1u : 3u) << (18 + 4 * i));   /* (222) 3 = 読み書き */   /* 書き込み、疲労 1 バイト / 持ち主 4 バイト */
                 }
                 if (SetThreadContext(h, &c)) gwSet++;
             }
@@ -4486,7 +5294,7 @@ static void gw_tick(void)
 /* (270) [Text] 番号=文: ゲームの文(+59C980、文の物 [9D0D30]、組 0)を置き換える。番号は DW8E_Text.txt([Debug] DumpText=1)と同じ。
    ini の文(UTF-8)を ゲームの文字コード(日本語版 932 / 中国語版 950 / 英語版 1252)にする。\n で改行 */
 #define TXT_MAX 1200   /* (339) 曲の名前も入れるので 128 → 1200 */
-static DWORD txtId[TXT_MAX]; static char *txtStr[TXT_MAX];
+static DWORD txtId[TXT_MAX]; static char *txtStr[TXT_MAX]; static BYTE txtTab[TXT_MAX];   /* (421) 文の表(普段 5、「4:881=」で 表 4 = 曲の分類の名前など) */
 static void load_text(void)
 {
     static char buf[262144];
@@ -4499,10 +5307,12 @@ static void load_text(void)
     for (p = buf; n && *p; p += strlen(p) + 1) {
         char *eq = strchr(p, '='), *e2, tmp[1024]; WCHAR w[1024]; long id; int i, j, wl, bl;
         int slot = txtN;
+        int tab = 5;
         if (*p == ';' || !eq) continue;
         id = strtol(p, &e2, 10);
+        if (e2 != p && *e2 == ':') { tab = (int)id; p = e2 + 1; id = strtol(p, &e2, 10); if (tab < 0 || tab > 9) continue; }   /* (421) 表:番号 */
         if (e2 == p || id < 0 || id > 0xFFFF) continue;
-        if (pass == 1) for (i = 0; i < txtN; i++) if (txtId[i] == (DWORD)id) { slot = i; break; }
+        if (pass == 1) for (i = 0; i < txtN; i++) if (txtId[i] == (DWORD)id && txtTab[i] == tab) { slot = i; break; }
         if (slot >= TXT_MAX) continue;
         for (i = 0, j = 0; eq[1 + i] && j < (int)sizeof(tmp) - 1; i++) {   /* \n → 改行 */
             if (eq[1 + i] == '\\' && eq[2 + i] == 'n') { tmp[j++] = '\n'; i++; } else tmp[j++] = eq[1 + i];
@@ -4515,7 +5325,7 @@ static void load_text(void)
         {   char *d = (char *)HeapAlloc(GetProcessHeap(), 0, bl + 1);
             if (!d) continue;
             WideCharToMultiByte(cp, 0, w, -1, d, bl, NULL, NULL);
-            txtStr[slot] = d; txtId[slot] = (DWORD)id;
+            txtStr[slot] = d; txtId[slot] = (DWORD)id; txtTab[slot] = (BYTE)tab;
             if (slot == txtN) txtN++; else nOv++;
         }
     }
@@ -4540,7 +5350,7 @@ static void bgm_load(void)
         if (k < 1) { mod_log("[エラー] [BgmTable] %s(曲=流れ,分類,戦場)", p); continue; }
         if (v[1] < 0 || v[1] > 17) { mod_log("[エラー] [BgmTable] 曲 %ld の分類 %ld(0〜17)", id, v[1]); continue; }
         if (v[0] >= 1000 || (v[3] >= 0x352)) { mod_log("[エラー] [BgmTable] 曲 %ld: ファイル 0〜999、番号 0〜849", id); continue; }
-        bgmSet[id][0] = (short)v[0]; bgmSet[id][1] = (short)(v[3] < 0 ? id : v[3]); bgmSet[id][2] = (short)v[1]; bgmSet[id][3] = (short)(v[2] != 0);
+        bgmSet[id][0] = (short)v[0]; bgmSet[id][1] = (short)(v[3] < 0 ? id : v[3]); bgmSet[id][2] = (short)v[1]; bgmSet[id][3] = (short)(v[2] == 2 || v[2] == 3 ? v[2] : v[2] != 0);   /* (420) 2 = 両方、(422) 3 = どこにも出さない([BgmRandom] の番号の候補だけ) */
         bgmCustom[id] = v[0] >= 0 ? 1 : 2; bgmSetN++;
     }
     if (bgmSetN) mod_log("[設定] (339) 曲の表を %d 曲 書き換える", bgmSetN);
@@ -4565,7 +5375,9 @@ void __cdecl bgm_apply(DWORD mgr)
         if (!bgmCustom[id]) continue;
         e = (BYTE *)(mgr + 0x3C + id * 8);
         if (bgmCustom[id] == 2) { *(short *)e = -1; *(short *)(e + 2) = -1; *(short *)(e + 4) = -1; e[6] = 0; e[7] = 0xFF; n++; continue; }
-        *(short *)e = bgmSet[id][0]; *(short *)(e + 2) = -1; *(short *)(e + 4) = bgmSet[id][1]; e[6] = (BYTE)bgmSet[id][3]; e[7] = (BYTE)bgmSet[id][2];
+        {   short of = *(short *)e;   /* (420) ファイルが元と同じなら 副(1 つのファイルの中の何曲目か。曲 34〜57 など)は元のまま。前は -1 にしていた */
+            if (bgmSet[id][0] != of) *(short *)(e + 2) = -1; }
+        *(short *)e = bgmSet[id][0]; *(short *)(e + 4) = bgmSet[id][1]; e[6] = (BYTE)bgmSet[id][3]; e[7] = (BYTE)bgmSet[id][2];
         n++;
     }
     if (n) mod_log("[BGM] (339) 曲の表を %d 曲 書き換えた", n);
@@ -4574,13 +5386,26 @@ void __cdecl bgm_apply(DWORD mgr)
 extern const char *__cdecl txt_orig(DWORD obj, DWORD grp, DWORD id);
 static DWORD txObj[8], txGrp[8], txCnt[8], txRep[8], txN, txMiss;
 static void ts_mark(DWORD obj, DWORD grp, DWORD id);
+/* (423) 曲 700〜849 に [Text] の曲名(kind 0 = 18579 + 曲)・説明(1 = 19429 + 曲)が有るか */
+int __cdecl bgm_nameOv(DWORD song, DWORD kind)
+{
+    DWORD id = (kind ? 19429 : 18579) + song; int k;
+    if (song < 700 || song > 849) return 0;
+    for (k = 0; k < txtN; k++) if (txtId[k] == id && txtTab[k] == 5) return 1;
+    return 0;
+}
 const char *__cdecl txt_find(DWORD obj, DWORD grp, DWORD id)
 {
     int k; DWORD j;
     if (tsOn) ts_mark(obj, grp, id);   /* (294) */
     if (raidTxtN || raid_txtWin()) { const char *r = raid_txt(obj, grp, id); if (r) return r; }   /* (348) */
-    for (k = 0; k < txtN; k++) if (txtId[k] == id) break;
-    if (k == txtN) return NULL;
+    {   int k5 = -1;   /* (421) 表 5 以外の行(「4:881=」)は その表の物の時だけ */
+        for (k = 0; k < txtN; k++) if (txtId[k] == id) {
+            if (txtTab[k] == 5) { if (k5 < 0) k5 = k; }
+            else if (grp == 0 && obj == txtObj + ((DWORD)txtTab[k] - 5) * 8) { txtHit++; return txtStr[k]; }
+        }
+        if (k5 < 0) return NULL;
+        k = k5; }
     for (j = 0; j < txN; j++) if (txObj[j] == obj && txGrp[j] == grp) break;
     if (j == txN) { if (txN < 8) { txObj[j] = obj; txGrp[j] = grp; txN++; } else j = 0xFFFFFFFF; }
     if (j != 0xFFFFFFFF) txCnt[j]++;
@@ -4639,7 +5464,7 @@ static void gw_status(FILE *f)
     fprintf(f, "[書いた場所の調べ] 疲労 %08lX / 拠点の持ち主 %08lX %08lX %08lX、付けた %lu 回、書いた %lu 回(表から溢れた %lu)\r\n", gwAddr[0], gwAddr[1], gwAddr[2], gwAddr[3], gwSet, gwWrites, gwOther);
     for (k = 0; k < gwN; k++) {
         GwHit *h = &gwTab[k];
-        fprintf(f, "  %s +%06lX(呼び出し元らしい +%06lX +%06lX +%06lX): %lu 回、最後 %lu → %lu\r\n", gwMode == 12 ? (h->kind == 0 ? "配偶者 +0x229A" : "義兄弟 +0x229C / +0x229E") : gwMode == 11 ? (h->kind == 0 ? "TypeID 29 武将 +0x64" : h->kind == 1 ? "TypeID 29 枠 +0x1C" : h->kind == 2 ? "TypeID 29 状態 +0x18" : "TypeID 9 武将 +0x64") : gwMode == 10 ? "プレイヤーの性別(+0x13)" : gwMode == 9 ? (h->kind == 0 ? "目の行き先 X(制御 +0x88)" : h->kind == 1 ? "目の行き先 Y(+0x8C)" : h->kind == 2 ? "目の行き先 Z(+0x90)" : "横の向き(カメラ +0x298)") : gwMode == 8 ? (h->kind == 0 ? "カメラの目 X(+0x14)" : h->kind == 1 ? "カメラの目 Y(+0x18)" : h->kind == 2 ? "カメラの目 Z(+0x1C)" : "カメラの見る所 X(+0x04)") : gwMode == 7 ? (h->kind == 0 ? "拠点の持ち主 1" : h->kind == 1 ? "拠点の持ち主 2" : h->kind == 2 ? "拠点の持ち主 3" : "拠点の持ち主 4") : gwMode == 6 ? (h->kind == 0 ? "キャラ +0x40C(今の武器 +0x40D)" : h->kind == 1 ? "キャラ +0x45C(+0x45F)" : "?") : gwMode == 5 ? (h->kind == 0 ? "最初の隊員 +0x24 上限" : h->kind == 1 ? "最初の隊員 +0x28 兵" : h->kind == 2 ? "最後の隊員 +0x24 上限" : "最後の隊員 +0x28 兵") : gwMode == 4 ? (h->kind == 0 ? "兵の組 +0x110" : h->kind == 1 ? "兵の組 +0x114" : h->kind == 2 ? "兵の組 +0x118" : "兵の組 +0x120") : gwMode == 3 ? (h->kind == 0 ? "軍0 補給拠点の数" : h->kind == 1 ? "軍0 攻撃拠点の数" : h->kind == 2 ? "軍0 防御拠点の数" : "軍1 攻撃拠点の数") : h->kind == 0 ? (gwMode == 2 ? "物資" : "疲労") : h->kind == 1 ? (gwMode == 2 ? "拠点の Lv 1" : "拠点 1") : h->kind == 2 ? (gwMode == 2 ? "拠点の Lv 2" : "拠点 2") : (gwMode == 2 ? "拠点の Lv 3" : "拠点 3"),
+        fprintf(f, "  %s +%06lX(呼び出し元らしい +%06lX +%06lX +%06lX): %lu 回、最後 %lu → %lu\r\n", gwMode == 16 ? (h->kind == 0 ? "体型 +0x61 頭の大きさ" : h->kind == 1 ? "体型 +0x62 太さ" : h->kind == 2 ? "体型 +0x64 腕の長さ" : "体型 +0x65 腰の高さ") : gwMode == 15 ? (h->kind == 0 ? "エディットの表 +0x00(性別)" : h->kind == 1 ? "エディットの表 +0x10〜+0x13(枠 0)" : h->kind == 2 ? "エディットの表 +0x18〜+0x1B(枠 3・4)" : "エディットの表 +0x1C〜+0x1F(枠 5・6)") : gwMode == 14 ? (h->kind == 0 ? "エディット +0x00(bit1 女)" : h->kind == 1 ? "エディット +0xD3(性別)" : "武将の記録 +0x13(性別)") : gwMode == 13 ? (h->kind == 0 ? "秘計 +0x5C〜+0x5F" : "秘計 +0x60〜+0x63") : gwMode == 12 ? (h->kind == 0 ? "配偶者 +0x229A" : "義兄弟 +0x229C / +0x229E") : gwMode == 11 ? (h->kind == 0 ? "TypeID 29 武将 +0x64" : h->kind == 1 ? "TypeID 29 枠 +0x1C" : h->kind == 2 ? "TypeID 29 状態 +0x18" : "TypeID 9 武将 +0x64") : gwMode == 10 ? "プレイヤーの性別(+0x13)" : gwMode == 9 ? (h->kind == 0 ? "目の行き先 X(制御 +0x88)" : h->kind == 1 ? "目の行き先 Y(+0x8C)" : h->kind == 2 ? "目の行き先 Z(+0x90)" : "横の向き(カメラ +0x298)") : gwMode == 8 ? (h->kind == 0 ? "カメラの目 X(+0x14)" : h->kind == 1 ? "カメラの目 Y(+0x18)" : h->kind == 2 ? "カメラの目 Z(+0x1C)" : "カメラの見る所 X(+0x04)") : gwMode == 7 ? (h->kind == 0 ? "拠点の持ち主 1" : h->kind == 1 ? "拠点の持ち主 2" : h->kind == 2 ? "拠点の持ち主 3" : "拠点の持ち主 4") : gwMode == 6 ? (h->kind == 0 ? "キャラ +0x40C(今の武器 +0x40D)" : h->kind == 1 ? "キャラ +0x45C(+0x45F)" : "?") : gwMode == 5 ? (h->kind == 0 ? "最初の隊員 +0x24 上限" : h->kind == 1 ? "最初の隊員 +0x28 兵" : h->kind == 2 ? "最後の隊員 +0x24 上限" : "最後の隊員 +0x28 兵") : gwMode == 4 ? (h->kind == 0 ? "兵の組 +0x110" : h->kind == 1 ? "兵の組 +0x114" : h->kind == 2 ? "兵の組 +0x118" : "兵の組 +0x120") : gwMode == 3 ? (h->kind == 0 ? "軍0 補給拠点の数" : h->kind == 1 ? "軍0 攻撃拠点の数" : h->kind == 2 ? "軍0 防御拠点の数" : "軍1 攻撃拠点の数") : h->kind == 0 ? (gwMode == 2 ? "物資" : "疲労") : h->kind == 1 ? (gwMode == 2 ? "拠点の Lv 1" : "拠点 1") : h->kind == 2 ? (gwMode == 2 ? "拠点の Lv 2" : "拠点 2") : (gwMode == 2 ? "拠点の Lv 3" : "拠点 3"),
             h->eip, h->ret[0], h->ret[1], h->ret[2], h->cnt, h->oldv, h->newv);
     }
 }
@@ -4648,7 +5473,7 @@ static void gw_status(FILE *f)
    プレイヤーの物体 = [9C39E4](1P の行)、+0xF8 = 戦場の記録(+0x34 / +0x36 = 2 本の武器の番号)、+0x240 = 今の武器(0 / 1)。
    武器の表 [9C3BEC] + 番号×0x34: +0 = 種類、+4 = 攻撃。番号 ÷ 3 の余り = 天 / 地 / 人。
    種類ごとに 天の番号(3 の倍数)を番号の順に並べ、RandomWeaponTier 番目(既定 3)を候補にする。戦場を出たら元の 2 本に戻す */
-static WORD wpnCand[128]; static int wpnNCand, wpnBuilt;
+static WORD wpnCand[1024]; static int wpnNCand, wpnBuilt;
 static DWORD wpnRec, wpnCnt, wpnFail, wpnRestore; static WORD wpnOrig[2], wpnSet[2]; static int wpnLast = -1;
 static void wpn_build(void)
 {
@@ -4661,16 +5486,93 @@ static void wpn_build(void)
         int ty = *(short *)(wt + id * 0x34);
         if (ty < 0 || ty >= 0x7D || *(short *)(wt + id * 0x34 + 4) <= 0) continue;
         cnt[ty]++;
-        if (cnt[ty] == wpnTier && wpnNCand < 128) wpnCand[wpnNCand++] = (WORD)id;
+        if (cnt[ty] >= wpnTier && cnt[ty] <= wpnTierHi && wpnNCand < 1024) wpnCand[wpnNCand++] = (WORD)id;
     }
     wpnBuilt = 1;
-    mod_log("[武器のランダム] 候補 %d 本(種類ごとに %d 番目の武器)", wpnNCand, wpnTier);
+    mod_log("[武器のランダム] 候補 %d 本(種類ごとに %d〜%d 番目の武器)", wpnNCand, wpnTier, wpnTierHi);
+    if (eqProbe) {   /* (391) 武器の表を書き出す(ランクの意味を確かめる) */
+        char path[MAX_PATH]; FILE *f;
+        snprintf(path, sizeof(path), "%s\\DW8E_Weapons.txt", g_dir);
+        f = fopen(path, "wb");
+        if (f) {
+            memset(cnt, 0, sizeof(cnt));
+            fprintf(f, "; (391) 武器の表 [9C3BEC] + 番号×0x34(天の番号だけ、+1 = 地、+2 = 人)\r\n; 番号\t種類\t種類の中の順\t+2\t+4 攻撃\t+6\t+8\t+22\r\n");
+            for (id = 0; id < 0x1350; id += 3) {
+                const BYTE *w = (const BYTE *)(wt + id * 0x34);
+                int ty = *(short *)w;
+                if (ty < 0 || ty >= 0x7D) continue;
+                cnt[ty]++;
+                fprintf(f, "%lu\t%d\t%d\t%d\t%d\t%d\t%d\t%04X\r\n", id, ty, cnt[ty], *(short *)(w + 2), *(short *)(w + 4), *(short *)(w + 6), *(short *)(w + 8), *(WORD *)(w + 0x22));
+            }
+            fclose(f);
+        }
+    }
+}
+/* (391) [Debug] EquipProbe: プレイヤーの情報 [9DAE84] の 先頭 0x4000 バイトを 0.3 秒ごとに比べ、変わった所を DW8E_EquipProbe.txt に
+   (場面 [A1F580]+0x2C と一緒に)。よく変わる所(10 回より多い)は書かない。装備アイテム(+0x253C)・秘計の枠・武将ごとの装備の場所を探す */
+static void ie_tick(void), cs_tick(void), cr_tick(void), sp_tick(void), pu_tick(void), rns_tick(void);
+static BYTE *eqSnap; static BYTE eqChg[0x4000]; static DWORD eqBase, eqLast, eqLines;
+static void eq_tick(void)
+{
+    DWORD pi, now = GetTickCount(), k, sc; char path[MAX_PATH]; FILE *f = NULL; int n = 0;
+    if (!eqProbe || now - eqLast < 300 || eqLines > 6000) return;
+    eqLast = now;
+    pi = rdw(g_base + A(0x9DAE84)); sc = rdw(g_base + A(0xA1F580) + 0x2C);
+    if (!pi || IsBadReadPtr((void *)pi, 0x4000)) return;
+    if (!eqSnap) eqSnap = (BYTE *)malloc(0x4000);
+    if (!eqSnap) return;
+    if (pi != eqBase) { memcpy(eqSnap, (void *)pi, 0x4000); memset(eqChg, 0, sizeof(eqChg)); eqBase = pi; return; }
+    for (k = 0; k < 0x4000; k++) {
+        BYTE v = *(volatile BYTE *)(pi + k);
+        if (v == eqSnap[k]) continue;
+        if (eqChg[k] < 255) eqChg[k]++;
+        if (eqChg[k] <= 10) {
+            if (!f) {
+                snprintf(path, sizeof(path), "%s\\DW8E_EquipProbe.txt", g_dir);
+                f = fopen(path, "ab");
+                if (!f) break;
+                fprintf(f, "%lu 場面 %lu 装備(+253C) %02X %02X %02X %02X %02X %02X:", now / 1000, sc, *(BYTE *)(pi + 0x253C), *(BYTE *)(pi + 0x253D), *(BYTE *)(pi + 0x253E), *(BYTE *)(pi + 0x253F), *(BYTE *)(pi + 0x2540), *(BYTE *)(pi + 0x2541));
+            }
+            if (n < 48) fprintf(f, " +%lX:%02X>%02X", k, eqSnap[k], v);
+            n++;
+        }
+        eqSnap[k] = v;
+    }
+    if (f) { if (n > 48) fprintf(f, " …(%d)", n); fprintf(f, "\r\n"); fclose(f); eqLines++; }
+}
+/* (391) [Chaos] FixedWeapon / FixedWeaponRaid: 武将の得意武器(人の表 [9C3BDC]+人×0x48 の +0x18)の 種類で、ランク(武器の表 +2)が rank の武器の 天・地。
+   同じランクが いくつもあれば 攻撃の高い物。無ければ 種類の中で rank 番目。rec = 武将の記録([9C3B8C] + 番号×0xD4) */
+static DWORD fwCnt, fwFail; static int fwLastType = -1;
+static int fw_type(DWORD rec)
+{
+    DWORD recs = rdw(g_base + A(0x9C3B8C)), ptab = rdw(g_base + A(0x9C3BDC)), rid, per;
+    if (!recs || !ptab || rec < recs || (rec - recs) % 0xD4 || (rid = (rec - recs) / 0xD4) > 0x836) return -1;
+    if (IsBadReadPtr((void *)ptab, 0x938 * 0x48)) return -1;
+    for (per = 0; per < 0x938; per++) if (*(volatile WORD *)(ptab + per * 0x48 + 0x30) == rid) return *(volatile short *)(ptab + per * 0x48 + 0x18);
+    return -1;
+}
+static int fw_pick(DWORD rec, int rank, WORD *out)
+{
+    DWORD wt = rdw(g_base + A(0x9C3BEC)), id, best = 0xFFFFFFFF, nth = 0xFFFFFFFF;
+    int ty = fw_type(rec), ba = -100000, n = 0;
+    fwLastType = ty;
+    if (ty < 0 || ty >= 0x7D || !wt || IsBadReadPtr((void *)wt, 0x1350 * 0x34)) return 0;
+    for (id = 0; id < 0x1350; id += 3) {
+        const BYTE *w = (const BYTE *)(wt + id * 0x34);
+        if (*(short *)w != ty) continue;
+        n++;
+        if (n == rank) nth = id;   /* (392) 種類の中の順番(1〜16)。+2 の下の桁はランク 0〜5 で 順番とは別(391 は +2 と比べていた) */
+    }
+    (void)ba; best = nth;
+    if (best == 0xFFFFFFFF) return 0;
+    out[0] = (WORD)best; out[1] = (WORD)(best + 1);
+    return 1;
 }
 static void wpn_tick(void)
 {
     DWORD obj = rdw(g_base + A(0x9C39E4)), rec;
     int cur;
-    if (!wpnOn) return;
+    if (!wpnOn && !fxwOn[0] && !fxwOn[1]) return;
     rec = (obj && !IsBadReadPtr((void *)(obj + 0xF8), 4)) ? rdw(obj + 0xF8) : 0;
     if (rec && IsBadReadPtr((void *)(rec + 0x34), 4)) rec = 0;
     if (rec && rec == wpnRec && wpnSet[0] && (*(WORD *)(rec + 0x34) != wpnSet[0] || *(WORD *)(rec + 0x36) != wpnSet[1])) {
@@ -4686,6 +5588,19 @@ static void wpn_tick(void)
             wpnOrig[0] = *(WORD *)(rec + 0x34); wpnOrig[1] = *(WORD *)(rec + 0x36);
             /* (195) 戦場に入った直後(読み込みの前)に 2 本ともランダムに。切り替えの時に変えると 武器の物が無く落ちる(+639866) */
             if (!wpnBuilt) wpn_build();
+            {   /* (391) 得意武器の固定(フリーモード / 勝ち抜き)。ランダムより先 */
+                int g = raid_now() ? 1 : (rdw(g_base + A(0xA1F580) + 0x2C) == 4 ? 0 : -1);
+                WORD fw[2];
+                if (g >= 0 && fxwOn[g]) {
+                    if (fw_pick(rec, fwRank[g], fw)) {
+                        *(WORD *)(rec + 0x34) = fw[0]; *(WORD *)(rec + 0x36) = fw[1]; wpnSet[0] = fw[0]; wpnSet[1] = fw[1]; fwCnt++;
+                        mod_log("[武器の固定] (392) %s: 得意武器(種類 %d)%d 番目の 天・地: %u / %u → %u / %u", g ? "勝ち抜き" : "フリーモード", fwLastType, fwRank[g], wpnOrig[0], wpnOrig[1], fw[0], fw[1]);
+                        return;
+                    }
+                    fwFail++; mod_log("[武器の固定] (391) 得意武器が分かりませんでした(種類 %d)", fwLastType);
+                }
+                if (!wpnOn) return;
+            }
             if (wpnNCand > 0) {
                 int k, c0 = mod_rand() % wpnNCand, c1 = wpnNCand > 1 ? (c0 + 1 + mod_rand() % (wpnNCand - 1)) % wpnNCand : c0;
                 for (k = 0; k < 2; k++) {
@@ -5111,7 +6026,7 @@ static void ts_tick(void)
 }
 /* (217) 争覇の戦場の置き換え: 戦闘の準備の 2 か所(+517DF0 / +51A3D6、戦いの情報 = [9DAE94] の物)で、場面が争覇(3)、
    戦場の番号 +0x612 が 地域 +0x63E と同じ(普通の地域の戦場)で、その地域に StageMap があれば 置き換える */
-static DWORD cqCnt, cqLast[4];
+static DWORD cqCnt, cqLast[4]; static BYTE cqTypeOk[256]; static int cqTypeAll = 1; static DWORD cqSkipType;   /* (401) [Conquest] StageMapTypes */
 static short cqList[24][16]; static int cqListN[24], cqPickV[24];   /* (360) 「地域:番号|番号|…@%」= 置き換える時は その中からランダム。150〜169 は 仮の枠(virt_pick) */
 int __cdecl virt_pick(DWORD st);
 extern DWORD virtStage;
@@ -5124,7 +6039,14 @@ void __cdecl cq_stage(DWORD info)
     cqLast[0] = (DWORD)reg; cqLast[1] = (DWORD)st; cqLast[2] = *(volatile BYTE *)(info + 0x640);
     if (st == (short)stgFrom && virtStage) return;   /* (360) もう 仮の枠にした(2 回目の呼び出し) */
     if (virtStage) virt_pick((DWORD)(st >= 0 ? st : 0));   /* (360) 前の戦いの仮の枠を終わらせる */
+    {   static DWORD lk; DWORD k2 = ((DWORD)cqLast[2] << 16) | ((DWORD)(reg & 0xFF) << 8) | (DWORD)(st & 0xFF);   /* (401) 争覇の戦いの種類を記録(同じ組は続けて書かない) */
+        if (k2 != lk) { lk = k2; mod_log("[争覇の戦場] (401) 戦いの種類 %lu / 地域 %d / 戦場 %d / +0x610 %d", cqLast[2], reg, st, *(volatile short *)(info + 0x610)); } }
     if (reg < 0 || reg >= 24 || st != reg || cqMap[reg] < 0) return;
+    if (!cqTypeAll && !cqTypeOk[cqLast[2] & 0xFF]) {   /* (401) 依頼戦など 置き換えない種類 */
+        static DWORD lk2; DWORD k3 = (cqLast[2] << 8) | (DWORD)reg;
+        if (k3 != lk2) { lk2 = k3; cqSkipType++; mod_log("[争覇の戦場] (401) 地域 %d は 戦いの種類 %lu なので置き換えません(StageMapTypes)", reg, cqLast[2]); }
+        return;
+    }
     if (cqPct[reg] < 100) {   /* (284) 「地域:番号@%」= この確率で置き換える。同じ月・同じ地域・同じ種類の戦いでは 1 回だけ決める(準備と読み込みの 2 か所から呼ばれる) */
         DWORD d = rdw(g_base + A(0x9DAE90)), key = ((d && !IsBadReadPtr((void *)(d + 0xF1A), 2)) ? *(volatile WORD *)(d + 0xF1A) : 0) * 256u + cqLast[2] + 1;
         if (cqKey[reg] != key) { cqKey[reg] = key; cqDec[reg] = (DWORD)(mod_rand() % 100) < (DWORD)cqPct[reg]; cqRoll[reg][cqDec[reg] ? 1 : 0]++;
@@ -5400,6 +6322,257 @@ static void cp_fix(void)
     }
 }
 static DWORD mcmPre[2];
+/* ================= (412) [AiWeapon] AI の武将の武器を Lv で =================
+   ゲームは +5A0920(記録)で +599530(Lv → ランク 0〜5、しきい値 2.5 × i²)と +387060(種類・ランク・相性の最初の武器)で +0x34 / +0x36 を決める。
+   ここでは 戦いの準備 +736910(mcm_pre)で、争覇(場面 3、勝ち抜き 0x0D 以外)/ フリー(場面 4、侵攻 1・防衛 0)の時、プレイヤー以外の全ての記録に
+   Levels の「Lv の範囲:番号」で 得意武器(人の表 +0x18)の種類の中の番号(1〜16、天の番号を順に数えた物)を 2 本(相性 = 記録の番号 %3 と その次。ゲームと同じ)。
+   フリーは 戦闘の後に元に戻す。MusouLevels = 記録の番号 0x63 以下(固有)用(空 = Levels) */
+static int awOn, awConq = 1, awFree = 1, awProbe; static DWORD awCnt, awRestored, awLastN;
+typedef struct { int lo, hi, n; BYTE c[8]; } AwRule;
+static AwRule awR[2][32]; static int awRN[2];
+static WORD awTab[0x7D][16]; static int awTabOk;
+static WORD (*awSave)[5]; static int awSaveN, awSawBattle;
+static int aw_parse(const char *t, AwRule *r, int max)
+{
+    int n = 0; const char *q = t;
+    while (*q && n < max) {
+        char *e; long a, b; int k = 0;
+        while (*q == ' ' || *q == ',' || *q == '\t') q++;
+        if (!*q) break;
+        a = strtol(q, &e, 10); if (e == q) { q++; continue; } q = e; b = a;
+        if (*q == '-') { b = strtol(q + 1, &e, 10); q = e; }
+        if (*q != ':') { while (*q && *q != ',') q++; continue; }
+        q++;
+        while (k < 8) { long v = strtol(q, &e, 10); if (e == q) break; q = e; if (v >= 1 && v <= 16) r[n].c[k++] = (BYTE)v; while (*q == ' ' || *q == '\t') q++; if (*q == '|' || *q == '/') q++; else break; }   /* (419) | の前後の空白も */
+        if (k && a >= 1 && b >= a && b <= 99) { r[n].lo = (int)a; r[n].hi = (int)b; r[n].n = k; n++; }
+    }
+    return n;
+}
+static void aw_load(void)
+{
+    char t[1024];
+    awOn = GetPrivateProfileIntA("AiWeapon", "Enable", 0, g_ini) != 0;
+    awConq = GetPrivateProfileIntA("AiWeapon", "Conquest", 1, g_ini) != 0;
+    awFree = GetPrivateProfileIntA("AiWeapon", "Free", 1, g_ini) != 0;
+    awProbe = GetPrivateProfileIntA("Debug", "WeaponProbe", 0, g_ini) != 0;   /* (417) */
+    GetPrivateProfileStringA("AiWeapon", "Levels", "", t, sizeof(t), g_ini); awRN[0] = aw_parse(t, awR[0], 32);
+    GetPrivateProfileStringA("AiWeapon", "MusouLevels", "", t, sizeof(t), g_ini); awRN[1] = aw_parse(t, awR[1], 32);
+    if (!awRN[0]) awOn = 0;
+    if (awOn) mod_log("[設定] (412) AI の武器を Lv で: 決まり %d 個(固有 %d 個)、争覇 %d / フリー %d", awRN[0], awRN[1], awConq, awFree);
+}
+static void aw_restore(void)
+{
+    DWORD recs = rdw(g_base + A(0x9C3B8C)); int k;
+    if (!awSave || !recs) { awSaveN = 0; return; }
+    for (k = 0; k < awSaveN; k++) {
+        DWORD rec = recs + awSave[k][0] * 0xD4, ptab = rdw(g_base + A(0x9C3BDC));
+        if (awSave[k][0] > 0x836) continue;   /* (418) プレイヤーの分は もう戻した */
+        if (!IsBadWritePtr((void *)(rec + 0x34), 4)) { *(WORD *)(rec + 0x34) = awSave[k][1]; *(WORD *)(rec + 0x36) = awSave[k][2]; }
+        if (ptab && awSave[k][3] <= 0x937 && !IsBadWritePtr((void *)(ptab + awSave[k][3] * 0x48 + 0x1A), 2)) *(WORD *)(ptab + awSave[k][3] * 0x48 + 0x1A) = awSave[k][4];   /* (417) */
+    }
+    if (awSaveN) { awRestored++; mod_log("[AI の武器] (412) フリーモードの戦闘が終わったので %d 人の武器を元に戻しました", awSaveN); }
+    awSaveN = 0;
+}
+static int awPl = -1, awLogN, awLastLv, awLastOrd; static DWORD awOneCnt, awConqCnt, awConqLast, awPlFix; static WORD awLastW;
+static int aw_rid(DWORD rec)
+{
+    DWORD recs = rdw(g_base + A(0x9C3B8C));
+    if (!recs || rec < recs || rec >= recs + 0x837 * 0xD4 || (rec - recs) % 0xD4) return -1;
+    return (int)((rec - recs) / 0xD4);
+}
+static int aw_playerRid(void)
+{
+    DWORD pi = rdw(g_base + A(0x9DAE84)), obj = rdw(g_base + A(0x9C39E4));
+    int r = -1;
+    if (pi && !IsBadReadPtr((void *)(pi + 0x2298), 2)) { r = *(volatile short *)(pi + 0x2298); if (r < 0 || r > 0x836) r = -1; }
+    if (r < 0 && obj && !IsBadReadPtr((void *)(obj + 0xF8), 4)) r = aw_rid(rdw(obj + 0xF8));
+    return r;
+}
+static int aw_set(DWORD rid, int save)   /* 1 = 変えた */
+{
+    DWORD recs = rdw(g_base + A(0x9C3B8C)), ptab = rdw(g_base + A(0x9C3BDC)), map = rdw(g_base + A(0x9C3B58)), wt = rdw(g_base + A(0x9C3BEC)), rec;
+    int lv, per, ty, k, set, ord = 0; WORD base, w0, w1;
+    if (!recs || !ptab || !map || !wt || rid > 0x836) return 0;
+    if (!awTabOk) {
+        int cnt[0x7D] = {0}; DWORD id;
+        if (IsBadReadPtr((void *)wt, 0x1350 * 0x34)) return 0;
+        memset(awTab, 0xFF, sizeof(awTab));
+        for (id = 0; id < 0x1350; id += 3) { short t = *(short *)(wt + id * 0x34); if (t >= 0 && t < 0x7D && cnt[t] < 16) awTab[t][cnt[t]++] = (WORD)id; }
+        awTabOk = 1;
+    }
+    rec = recs + rid * 0xD4;
+    if (IsBadWritePtr((void *)(rec + 0x34), 0x30)) return 0;
+    if (*(WORD *)(rec + 0x34) > 0x134F) return 0;
+    lv = *(volatile BYTE *)(rec + 0x63) + 1;
+    if (lv < 1 || lv > 99) return 0;
+    per = *(short *)(map + 0x1C + rid * 2);
+    if (per < 0 || per > 0x937) return 0;
+    ty = *(short *)(ptab + per * 0x48 + 0x18);
+    if (ty < 0 || ty >= 0x7D) return 0;
+    set = (rid <= 0x63 && awRN[1]) ? 1 : 0;
+    for (k = 0; k < awRN[set]; k++) { const AwRule *r = &awR[set][k]; if (lv >= r->lo && lv <= r->hi) { ord = r->c[r->n > 1 ? mod_rand() % r->n : 0]; break; } }
+    if (!ord) return 0;
+    base = awTab[ty][ord - 1];
+    if (base > 0x134F) return 0;
+    w0 = (WORD)(base + rid % 3); w1 = (WORD)(base + (rid + 1) % 3);
+    /* (417) AI の戦場の見た目の武器は 人の表 +0x1A(+6F7701 で 動く物 +0x4F8 へ)。記録 +0x34 / +0x36 はプレイヤーの時だけ使われる */
+    if (*(WORD *)(rec + 0x34) == w0 && *(WORD *)(rec + 0x36) == w1 && *(WORD *)(ptab + per * 0x48 + 0x1A) == w0) return 0;
+    if (save) {
+        if (!awSave) awSave = (WORD (*)[5])calloc(0x837, sizeof(*awSave));
+        for (k = 0; k < awSaveN; k++) if (awSave[k][0] == (WORD)rid) break;
+        if (awSave && k == awSaveN && awSaveN < 0x837) { awSave[awSaveN][0] = (WORD)rid; awSave[awSaveN][1] = *(WORD *)(rec + 0x34); awSave[awSaveN][2] = *(WORD *)(rec + 0x36);
+            awSave[awSaveN][3] = (WORD)per; awSave[awSaveN][4] = *(WORD *)(ptab + per * 0x48 + 0x1A); awSaveN++; }
+    }
+    *(WORD *)(rec + 0x34) = w0; *(WORD *)(rec + 0x36) = w1;
+    if (!IsBadWritePtr((void *)(ptab + per * 0x48 + 0x1A), 2)) *(WORD *)(ptab + per * 0x48 + 0x1A) = w0;
+    awLastLv = lv; awLastOrd = ord; awLastW = w0;
+    return 1;
+}
+/* (413) フリー: Lv を決める +460700 の終わり(+4608F3、edi = 記録)から。確定で 1 人ずつ Lv が付いた直後(読み込みの前)に 武器も */
+void __cdecl aw_one(DWORD rec)
+{
+    int rid, pl; DWORD sc;
+    if (!awOn || !awFree) return;
+    sc = rdw(g_base + A(0xA1F580) + 0x2C);
+    if (sc != 4 || raid_now()) return;
+    rid = aw_rid(rec);
+    if (rid < 0) return;
+    pl = aw_playerRid(); if (pl < 0) pl = awPl;
+    if (rid == pl) return;
+    if (awSawBattle) { aw_restore(); awSawBattle = 0; }
+    if (aw_set((DWORD)rid, 1)) { awOneCnt++; if (awLogN < 40) { awLogN++; mod_log("[AI の武器] (419) 記録 %d Lv %d → %d 番目(%u)", rid, awLastLv, awLastOrd, awLastW); } }
+}
+/* (415) 調べ: 戦闘の 6 秒後に 1 回。記録の武器(+0x34 / +0x36)の番号 w を WORD・DWORD、武器の表の行の番地(表 + w×0x34)を DWORD で、
+   キャラの物 [[9C3A28]+0xDC+番号×4](0x1800)・動く物 [9C39C8]+0x237F8+番号×0xE8・600 番の行・参加者の行 で探す。プレイヤーと 参加者の本体(TypeID 1〜40)12 人 */
+static int awp_scan(DWORD base, DWORD len, WORD w0, WORD w1, DWORD wt, const char *nm, char *buf, int o, int max)
+{
+    DWORD k, p0 = wt + w0 * 0x34, p1 = wt + w1 * 0x34; int n = 0;
+    if (!base) return o;
+    for (k = 0; k + 2 <= len && n < 10; k += 2) {
+        if (IsBadReadPtr((void *)(base + k), 4)) { k = (k | 0xFFF); k -= 1; continue; }
+        {   WORD v = *(WORD *)(base + k); DWORD d = (k + 4 <= len) ? *(DWORD *)(base + k) : 0;
+            if (d && (d == p0 || d == p1)) { o += snprintf(buf + o, max - o > 0 ? max - o : 0, " %s+%lX=表の%s", nm, k, d == p0 ? "1" : "2"); n++; }
+            else if (v == w0 || v == w1) { o += snprintf(buf + o, max - o > 0 ? max - o : 0, " %s+%lX=%u", nm, k, v); n++; } }
+    }
+    return o;
+}
+static void aw_probe(void)
+{
+    static DWORD tIn, done, tLast; static int was, total; static BYTE logged[64];
+    DWORD now = GetTickCount(), t = rdw(g_base + A(0x9C3A28)), b0 = rdw(g_base + A(0x9C39E0)), b9 = rdw(g_base + A(0x9C39C8)), pt = rdw(g_base + A(0x9C39E4)), ptab = rdw(g_base + A(0x9C3BDC)), recs = rdw(g_base + A(0x9C3B8C)), wt = rdw(g_base + A(0x9C3BEC));
+    int inb = wx_in_battle(), i, lines = 0, seen = 0;
+    if (!inb) { was = 0; done = 0; return; }
+    if (!was) { was = 1; tIn = now; total = 0; memset(logged, 0, sizeof(logged)); }
+    if (now - tIn < 6000 || now - tIn > 180000 || now - tLast < 3000 || total >= 20 || !t || !b0 || !b9 || !pt || !ptab || !recs || !wt) return;
+    tLast = now;
+    if (!done) { done = 1;   DWORD p1 = rdw(pt + 0x110), c = p1 < 150 ? rdw(t + 0xDC + p1 * 4) : 0, rec = rdw(pt + 0xF8), m = p1 < 150 ? rdw(b0 + 0x75B80 + p1 * 0x38 + 8) : 999; WORD w0, w1; static char buf[1200]; int o = 0;
+        if (rec && !IsBadReadPtr((void *)(rec + 0x34), 4)) {
+            w0 = *(WORD *)(rec + 0x34); w1 = *(WORD *)(rec + 0x36);
+            o = awp_scan(c, 0x1800, w0, w1, wt, "キャラ", buf, o, sizeof(buf));
+            if (p1 < 150) o = awp_scan(b9 + 0x237F8 + p1 * 0xE8, 0xE8, w0, w1, wt, "動く物", buf, o, sizeof(buf));
+            if (m < 600) o = awp_scan(b0 + 0x1B7C0 + m * 0x268, 0x268, w0, w1, wt, "600", buf, o, sizeof(buf));
+            if (p1 < 150) o = awp_scan(b0 + 0x75B80 + p1 * 0x38, 0x38, w0, w1, wt, "参加", buf, o, sizeof(buf));
+            o = awp_scan(pt, 0x280, w0, w1, wt, "プレイヤーの行", buf, o, sizeof(buf));
+            mod_log("[AI の武器の調べ] (415) プレイヤー 参加者 %lu キャラ %08lX 記録の武器 %u / %u:%s", p1, c, w0, w1, o ? buf : " 無し");
+        }
+    }
+    for (i = 0; i < 150 && lines < 12; i++) {
+        DWORD row = b0 + 0x75B80 + i * 0x38, m = rdw(row + 8), per = rdw(row + 0x28), c = rdw(t + 0xDC + i * 4), ty, rid, rec; WORD w0, w1; static char buf[1200]; int o = 0;
+        if (rdw(row + 0xC) != 0 || m >= 600) continue;
+        ty = rdw(b0 + 0x1B7C0 + m * 0x268 + 0x44);
+        if (ty < 1 || ty > 40) continue;
+        seen++;
+        if (logged[ty]) continue;
+        logged[ty] = 1; total++;
+        rid = per <= 0x937 ? *(WORD *)(ptab + per * 0x48 + 0x30) : 0xFFFF;
+        if (rid > 0x836) { mod_log("[AI の武器の調べ] (415) 参加者 %d TypeID %lu 人 %lu → 記録 %lu(範囲外)", i, ty, per, rid); lines++; continue; }
+        rec = recs + rid * 0xD4; w0 = *(WORD *)(rec + 0x34); w1 = *(WORD *)(rec + 0x36);
+        o = awp_scan(c, 0x1800, w0, w1, wt, "キャラ", buf, o, sizeof(buf));
+        o = awp_scan(b9 + 0x237F8 + i * 0xE8, 0xE8, w0, w1, wt, "動く物", buf, o, sizeof(buf));
+        o = awp_scan(b0 + 0x1B7C0 + m * 0x268, 0x268, w0, w1, wt, "600", buf, o, sizeof(buf));
+        o = awp_scan(b0 + 0x628 + ty * 0x1BC, 0x1BC, w0, w1, wt, "武将の表", buf, o, sizeof(buf));
+        o = awp_scan(ptab + per * 0x48, 0x48, w0, w1, wt, "人の表", buf, o, sizeof(buf));
+        o = awp_scan(b0 + 0x77C88 + ty * 0x78, 0x78, w0, w1, wt, "枠", buf, o, sizeof(buf));
+        mod_log("[AI の武器の調べ] (415) 参加者 %d TypeID %lu 記録 %lu Lv %d キャラ %08lX 記録の武器 %u / %u:%s", i, ty, rid, *(BYTE *)(rec + 0x63) + 1, c, w0, w1, o ? buf : " 無し");
+        lines++;
+    }
+    if (lines) mod_log("[AI の武器の調べ] (416) 戦闘 %lu 秒: 参加者の本体で TypeID 1〜40 は %d 人(書いた %d 人)", (now - tIn) / 1000, seen, total);
+}
+static void aw_tick(void)
+{
+    DWORD sc, now = GetTickCount();
+    static DWORD scSince, scLast;
+    if (!awOn) return;
+    if (awProbe) aw_probe();
+    sc = rdw(g_base + A(0xA1F580) + 0x2C);
+    if (sc == 4 && !wx_in_battle()) { int r = aw_playerRid(); if (r >= 0) awPl = r; }
+    if (awSaveN && awPl >= 0 && !wx_in_battle()) {   /* (418) 確定の時は プレイヤーの記録がまだ前の武将(77 → 66 のように後で変わる)。プレイヤーになった武将を変えていたら すぐ元に */
+        int k, r = aw_playerRid(); if (r < 0) r = awPl;
+        for (k = 0; k < awSaveN; k++) if (awSave[k][0] == (WORD)r) {
+            DWORD recs = rdw(g_base + A(0x9C3B8C)), ptab = rdw(g_base + A(0x9C3BDC)), rec = recs ? recs + r * 0xD4 : 0;
+            if (rec && !IsBadWritePtr((void *)(rec + 0x34), 4)) { *(WORD *)(rec + 0x34) = awSave[k][1]; *(WORD *)(rec + 0x36) = awSave[k][2]; }
+            if (ptab && awSave[k][3] <= 0x937 && !IsBadWritePtr((void *)(ptab + awSave[k][3] * 0x48 + 0x1A), 2)) *(WORD *)(ptab + awSave[k][3] * 0x48 + 0x1A) = awSave[k][4];
+            mod_log("[AI の武器] (418) プレイヤーの武将 %d の武器を元に戻しました(%u / %u)", r, awSave[k][1], awSave[k][2]);
+            awSave[k][0] = 0xFFFF; awPlFix++;
+            break;
+        }
+    }
+    if (awSaveN) {
+        if (wx_in_battle()) awSawBattle = 1;
+        else if (awSawBattle) { aw_restore(); awSawBattle = 0; }
+    }
+    if (sc != scLast) { scLast = sc; scSince = now; }
+    if (0 && awConq && sc == 3 && !wx_in_battle() && now - scSince > 10000 && now - awConqLast > 3000) {   /* (414) 落ちたので 調べが済むまで止める */   /* (413) 争覇: 軍略の画面の間 3 秒ごとに 全員(プレイヤー以外)を Lv の武器に */
+        int pl = aw_playerRid(), n = 0; DWORD rid;
+        awConqLast = now;
+        for (rid = 0; rid <= 0x836; rid++) if ((int)rid != pl) n += aw_set(rid, 0);
+        if (n) { awConqCnt += (DWORD)n; mod_log("[AI の武器] (413) 争覇: %d 人の武器を Lv で決めました(プレイヤーの記録 %d は除く)", n, pl); }
+    }
+}
+static __attribute__((unused)) void aw_apply(void)
+{
+    DWORD recs = rdw(g_base + A(0x9C3B8C)), ptab = rdw(g_base + A(0x9C3BDC)), map = rdw(g_base + A(0x9C3B58)), wt = rdw(g_base + A(0x9C3BEC)), bt = rdw(g_base + A(0x9DAE94));
+    DWORD sc = rdw(g_base + A(0xA1F580) + 0x2C), pi = rdw(g_base + A(0x9DAE84)), obj = rdw(g_base + A(0x9C39E4)), rid;
+    int type, ex1 = -1, ex2 = -1, n = 0, free;
+    if (!awOn || !recs || !ptab || !map || !wt || !bt || IsBadReadPtr((void *)(bt + 0x640), 1)) return;
+    type = *(volatile BYTE *)(bt + 0x640);
+    if (sc == 3) { if (!awConq || type == 0x0D) return; free = 0; }
+    else if (sc == 4) { if (!awFree || (type != 0 && type != 1)) return; free = 1; }
+    else return;
+    if (IsBadReadPtr((void *)recs, 0x837 * 0xD4) || IsBadReadPtr((void *)ptab, 0x938 * 0x48) || IsBadReadPtr((void *)(map + 0x1C), 0x837 * 2) || IsBadReadPtr((void *)wt, 0x1350 * 0x34)) return;
+    if (!awTabOk) {   /* 種類ごとの 天の番号を 順に 16 本 */
+        int cnt[0x7D] = {0}; DWORD id;
+        memset(awTab, 0xFF, sizeof(awTab));
+        for (id = 0; id < 0x1350; id += 3) { short ty = *(short *)(wt + id * 0x34); if (ty >= 0 && ty < 0x7D && cnt[ty] < 16) awTab[ty][cnt[ty]++] = (WORD)id; }
+        awTabOk = 1;
+    }
+    if (pi && !IsBadReadPtr((void *)(pi + 0x2298), 2)) ex1 = *(volatile short *)(pi + 0x2298);
+    if (obj && !IsBadReadPtr((void *)(obj + 0xF8), 4)) { DWORD r = rdw(obj + 0xF8); if (r >= recs && r < recs + 0x837 * 0xD4 && !((r - recs) % 0xD4)) ex2 = (int)((r - recs) / 0xD4); }
+    if (free) { aw_restore(); if (!awSave) awSave = (WORD (*)[3])calloc(0x837, sizeof(*awSave)); }
+    for (rid = 0; rid <= 0x836; rid++) {
+        DWORD rec = recs + rid * 0xD4; int lv, per, ty, k, set, ord = 0; const AwRule *r; WORD base, w0, w1;
+        if ((int)rid == ex1 || (int)rid == ex2) continue;
+        if (*(WORD *)(rec + 0x34) > 0x134F) continue;   /* 使っていない記録 */
+        lv = *(volatile BYTE *)(rec + 0x63) + 1;
+        if (lv < 1 || lv > 99) continue;
+        per = *(short *)(map + 0x1C + rid * 2);
+        if (per < 0 || per > 0x937) continue;
+        ty = *(short *)(ptab + per * 0x48 + 0x18);
+        if (ty < 0 || ty >= 0x7D) continue;
+        set = (rid <= 0x63 && awRN[1]) ? 1 : 0;
+        for (k = 0; k < awRN[set]; k++) { r = &awR[set][k]; if (lv >= r->lo && lv <= r->hi) { ord = r->c[r->n > 1 ? mod_rand() % r->n : 0]; break; } }
+        if (!ord) continue;
+        base = awTab[ty][ord - 1];
+        if (base > 0x134F) continue;
+        w0 = (WORD)(base + rid % 3); w1 = (WORD)(base + (rid + 1) % 3);
+        if (*(WORD *)(rec + 0x34) == w0 && *(WORD *)(rec + 0x36) == w1) continue;
+        if (free && awSave && awSaveN < 0x837) { awSave[awSaveN][0] = (WORD)rid; awSave[awSaveN][1] = *(WORD *)(rec + 0x34); awSave[awSaveN][2] = *(WORD *)(rec + 0x36); awSaveN++; }
+        *(WORD *)(rec + 0x34) = w0; *(WORD *)(rec + 0x36) = w1; n++;
+    }
+    awCnt++; awLastN = (DWORD)n; awSawBattle = 0;
+    mod_log("[AI の武器] (412) %s(戦いの種類 %d)の準備で %d 人の武器を Lv で決めました(プレイヤーの記録 %d / %d は除く)", free ? "フリーモード" : "争覇モード", type, n, ex1, ex2);
+}
+
 void __cdecl mcm_pre(void)
 {
     DWORD base0 = rdw(g_base + A(0x9C39E0)), bt = rdw(g_base + A(0x9DAE94));
@@ -5554,11 +6727,22 @@ static DWORD WINAPI ab_thread(LPVOID arg)
         exp_probe();    /* (165) 経験値の増え方の調べ */
         battle_probe(); /* (181) 疲労・戦況の調べ */
         gw_tick();      /* (183) 書いた場所の調べ */
+        bd_tick();      /* (474) 体型のバーの幅 */
         rw_tables();    /* (98) コマンド・依頼の報酬の表 */
         cp_apply();     /* (112) 争覇の決まった値 */
         as_tick();      /* (114) オートセーブ */
         free_request_tick();   /* (172) フリーモードの依頼戦の旅団長 */
         wpn_tick();            /* (194) 武器のランダム */
+        eq_tick();             /* (391) 装備の調べ */
+        ie_tick();             /* (392) フリーモードの装備アイテムのプリセット */
+        cs_tick();             /* (393) 争覇: 秘計の場所の調べ */
+        cr_tick();             /* (394) 争覇: 依頼戦で外された秘計を戻す */
+        sp_tick();             /* (405) 随伴の書き換え先の 術使い・武闘兵 */
+        hp_side_tick();        /* (409) [HpScale] Side の行 */
+        aw_tick();             /* (412) フリーの武器を戻す */
+        br_lenTick();          /* (421) 曲の長さ */
+        pu_tick();             /* (406) 拾うアイテムの値 */
+        rns_tick();            /* (406) 勝ち抜きの回復の秘計 */
         dp_tick();             /* (199) デモの調べ */
         rs_tick();             /* (203) 乱数の種 */
         pd_tick();             /* (204) 武将の名前の書き出し */
@@ -5804,7 +6988,7 @@ static volatile LONG g_crashLogged;
 static DWORD g_lastCrashEip, g_lastCrashEsp;
 static LONG CALLBACK crash_veh(EXCEPTION_POINTERS *ep)
 {
-    char path[MAX_PATH], buf[2048];
+    char path[MAX_PATH], buf[6144];
     DWORD code = ep->ExceptionRecord->ExceptionCode, eip = ep->ContextRecord->Eip, w, i;
     CONTEXT *c = ep->ContextRecord;
     HANDLE h;
@@ -5864,6 +7048,16 @@ static LONG CALLBACK crash_veh(EXCEPTION_POINTERS *ep)
             n += snprintf(buf + n, sizeof(buf) - n, " [esp+%02lX] %08lX", i * 4, v);
         if (i % 4 == 3) n += snprintf(buf + n, sizeof(buf) - n, "\r\n");
     }
+    {   /* (463) もっと奥の呼び出し元(スタック 0xC0〜0x3000 の 呼び出しの次の番地らしい物)*/
+        int m2 = 0;
+        n += snprintf(buf + n, sizeof(buf) - n, "\r\n奥の呼び出し元:");
+        for (i = 48; i < 3072 && m2 < 60 && n < (int)sizeof(buf) - 200; i++) {
+            DWORD v;
+            if (IsBadReadPtr((void *)(c->Esp + i * 4), 4)) break;
+            v = *(DWORD *)(c->Esp + i * 4);
+            if (fl_isRet(v)) { n += snprintf(buf + n, sizeof(buf) - n, " +%06lX@%lX", v - g_base, i * 4); m2++; if (m2 % 8 == 0) n += snprintf(buf + n, sizeof(buf) - n, "\r\n "); }
+        }
+    }
     n += snprintf(buf + n, sizeof(buf) - n,
         "\r\n記録: cgDrawSkipCount=%lu cgFxSkipCount=%lu cgIdSkipCount=%lu(最後の番号=%ld 呼び出し元=+%06lX) cgRecSkipCount=%lu cgRedirSkipCount=%lu cgRowSkipCount=%lu cgMotionSkipCount=%lu cgBoneSkipCount=%lu ltRejectCount=%lu ltFullCount=%lu\r\n\r\n",
         cgDrawSkipCount, cgFxSkipCount, cgIdSkipCount, (long)cgIdLastId, cgIdLastCaller, cgRecSkipCount, cgRedirSkipCount, cgRowSkipCount, cgMotionSkipCount, cgBoneSkipCount, ltRejectCount, ltFullCount);
@@ -5909,6 +7103,171 @@ static LONG WINAPI my_RegOpenKeyExA(HKEY k, LPCSTR sub, DWORD o, REGSAM sam, PHK
 {
     if (!g_resEarlyDone) res_apply_early();
     return o_RegOpenKeyExA(k, sub, o, sam, out);
+}
+
+/* ================= (442) [Moveset] 武器の動作のファイルを差し替える =================
+   data\moveset\XXXX.bin(XXXX = LINKDATA の番号 16 進、例 5533 = 武器の種類 0)が有れば、ゲームがその番号を読む時に この中身を渡す。
+   LINKDATA0.BIN は書き換えない: 読み込みの表(+BAB598 + 0x140 + 番号 × 0x18)の 位置を ファイルの終わりより先の「作り物の位置」に、大きさを新しい大きさにし、
+   ReadFile(Launch.exe の取り込みの表を差し替え)が その位置を読む時に 中身を写す。武器の技を他の武器に足すため */
+typedef BOOL (WINAPI *PFN_ReadFile)(HANDLE, LPVOID, DWORD, LPDWORD, LPOVERLAPPED);
+typedef DWORD (WINAPI *PFN_SetFilePointer)(HANDLE, LONG, PLONG, DWORD);
+static PFN_ReadFile o_ReadFile; static PFN_SetFilePointer o_SetFilePointer;
+#define MV_N 128
+static struct { char path[MAX_PATH]; DWORD id; BYTE *data; DWORD size; unsigned long long off, fake, next; DWORD osize; int patched; int fld; DWORD reads, bytes; DWORD orig[6]; } mvR[MV_N];
+static unsigned long long mvEof; static DWORD mvFar, mvFarLog; static WCHAR mvName[24][64]; static int mvNameN; static int mvN, mvLogged; static HANDLE mvH[16]; static int mvHN; static HANDLE mvNot[64]; static int mvNotN; static DWORD mvRF, mvRFLd;
+static int mv_isLink(HANDLE h)
+{
+    int k; BYTE buf[600]; FILE_NAME_INFO *fi = (FILE_NAME_INFO *)buf;
+    typedef BOOL (WINAPI *PFN_GFIBH)(HANDLE, int, LPVOID, DWORD); static PFN_GFIBH g; static int tried;
+    for (k = 0; k < mvHN; k++) if (mvH[k] == h) return 1;   /* (443) 「違う」の控えは やめた(閉じた後に 同じ値が LINKDATA に使われて 見逃していた) */
+    if (!tried) { g = (PFN_GFIBH)GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetFileInformationByHandleEx"); tried = 1; }
+    if (g && g(h, 2 /* FileNameInfo */, buf, sizeof(buf) - 2)) {
+        int n = (int)(fi->FileNameLength / 2); WCHAR *nm = fi->FileName; nm[n] = 0;
+        if (mvNameN < 24) { int dup = 0; for (k = 0; k < mvNameN; k++) if (!_wcsicmp(mvName[k], nm + (n > 60 ? n - 60 : 0))) dup = 1; if (!dup) lstrcpynW(mvName[mvNameN++], nm + (n > 60 ? n - 60 : 0), 64); }
+        if (n >= 13 && !_wcsicmp(nm + n - 13, L"LINKDATA0.BIN")) { if (mvHN < 16) mvH[mvHN++] = h; return 1; }
+    }
+    return 0;
+}
+static void mv_patchTable(void)
+{
+    DWORD fs = (DWORD)GetModuleHandleA(NULL) + 0xBAB598; int k;   /* 日本語版だけ(g_base は まだ無い時がある) */
+    if (!mvRFLd) return;   /* (443) LINKDATA を この ReadFile で読むのを 確かめてから(違う読み方なら 書き換えない = 落ちない) */
+    for (k = 0; k < mvN; k++) {
+        DWORD rec = fs + 0x140 + mvR[k].id * 0x18, *d = (DWORD *)rec; int j;
+        if (mvR[k].patched || IsBadWritePtr((void *)rec, 0x18)) continue;
+        if (d[0] != mvR[k].osize) continue;   /* まだ表が出来ていない */
+        for (j = 1; j < 5; j++) if (d[j] == (DWORD)mvR[k].off && d[j + 1] == (DWORD)(mvR[k].off >> 32)) break;
+        mvR[k].fld = j < 5 ? j : -1;   /* (446) 位置は書き換えない(同じ値) */
+        if (mvR[k].fld < 0) { mvR[k].patched = -1; continue; }
+        memcpy(mvR[k].orig, d, 24);
+        {   DWORD old; VirtualProtect((void *)rec, 0x18, PAGE_READWRITE, &old);
+            for (j = 0; j < 6; j++) if (d[j] == mvR[k].osize && j != mvR[k].fld && j != mvR[k].fld + 1) d[j] = mvR[k].size;   /* 大きさ(縮めた大きさも) */
+            d[mvR[k].fld] = (DWORD)mvR[k].fake; d[mvR[k].fld + 1] = (DWORD)(mvR[k].fake >> 32); }
+        mvR[k].patched = 1;
+    }
+}
+static BOOL WINAPI my_ReadFile(HANDLE h, LPVOID buf, DWORD n, LPDWORD got, LPOVERLAPPED ov)
+{
+    mvRF++;
+    if (mvN && mv_isLink(h)) {
+        unsigned long long pos; int k; mvRFLd++;
+        mv_patchTable();
+        if (ov) pos = ((unsigned long long)ov->OffsetHigh << 32) | ov->Offset;
+        else { LONG hi = 0; DWORD lo = o_SetFilePointer(h, 0, &hi, FILE_CURRENT); if (lo == INVALID_SET_FILE_POINTER && GetLastError() != NO_ERROR) return o_ReadFile(h, buf, n, got, ov); pos = ((unsigned long long)(DWORD)hi << 32) | lo; }
+        for (k = 0; k < mvN; k++) if (mvR[k].patched == 1 && ((pos == mvR[k].off && (n >= mvR[k].size || n >= 0x10000)) || (mvR[k].next && pos == mvR[k].next && pos < mvR[k].off + mvR[k].size))) {
+            unsigned long long o = pos - mvR[k].fake; DWORD c = 0;   /* (446) 元の位置から始まる読み(と その続き)だけ */
+            if (!mvR[k].data) { FILE *lf = fopen(mvR[k].path, "rb"); BYTE *nd = (BYTE *)malloc(mvR[k].size);
+                if (lf && nd && fread(nd, 1, mvR[k].size, lf) == mvR[k].size) mvR[k].data = nd; else free(nd);
+                if (lf) fclose(lf);
+                if (!mvR[k].data) break; }   /* 読めない = 元の読みのまま */
+            mvR[k].next = pos + n;
+            if (o < mvR[k].size) { c = mvR[k].size - (DWORD)o; if (c > n) c = n; memcpy(buf, mvR[k].data + o, c); }
+            if (n > c) memset((BYTE *)buf + c, 0, n - c);
+            c = n;   /* 端数の読み(セクタぞろえ)も 0 で埋めて 全部読めた扱い */
+            if (got) *got = c;
+            mvR[k].reads++; mvR[k].bytes += c;
+            if (pos + n >= mvR[k].off + mvR[k].size) { free(mvR[k].data); mvR[k].data = NULL; }   /* (449) 渡し終えたら 放す(77 個 持つと 80MB になる。次の読みでは また読む) */
+            if (ov) { ov->Internal = 0; ov->InternalHigh = c; if (ov->hEvent) SetEvent(ov->hEvent); }
+            else { LONG hi = (LONG)((pos + c) >> 32); o_SetFilePointer(h, (LONG)(DWORD)(pos + c), &hi, FILE_BEGIN); }
+            return TRUE;
+        }
+        {   static DWORD nearLog; for (k = 0; k < mvN; k++) if (pos >= mvR[k].off && pos < mvR[k].off + mvR[k].size && nearLog < 20) { nearLog++; mod_log("[動作のファイルの差し替え] (444) 元の位置を読む: 位置 %llX 大きさ %lX(番号 %lX、表 %d)", pos, n, mvR[k].id, mvR[k].patched); } }
+        if (mvEof && pos >= mvEof) {   /* (444) ファイルの終わりより先を読もうとした(差し替えの位置と合わない) */
+            mvFar++;
+            if (mvFar == 50) {   /* (444) 合わないまま 200 回 = 表を元に戻して 止まらないように */
+                int k2; for (k2 = 0; k2 < mvN; k2++) if (mvR[k2].patched == 1) { DWORD *d2 = (DWORD *)((DWORD)GetModuleHandleA(NULL) + 0xBAB598 + 0x140 + mvR[k2].id * 0x18); memcpy(d2, mvR[k2].orig, 24); mvR[k2].patched = -2; }
+                mod_log("[動作のファイルの差し替え] (446) 終わりより先の読みが 50 回 → 読み込みの表を元に戻した");
+            }
+            if (mvFarLog < 30) { mvFarLog++; mod_log("[動作のファイルの差し替え] (444) 終わりより先を読む: 位置 %llX 大きさ %lX%s(作り物の位置 %llX)", pos, n, ov ? " 重ねた読み" : "", mvN ? mvR[0].fake : 0ULL); }
+        }
+    }
+    return o_ReadFile(h, buf, n, got, ov);
+}
+/* (450) [Moveset] DumpOrig=1: 今の LINKDATA0.BIN から 動作のファイル 0x5533〜0x5588 をそのまま data\moveset_orig\XXXX.bin に書き出す(357E で直した中身から作り直すため) */
+static void mv_dumpOrig(const char *dir)
+{
+    char path[MAX_PATH]; FILE *ix, *bin; DWORD id; int n = 0; BYTE *buf;
+    snprintf(path, sizeof(path), "%s\\LINKDATA.IDX", dir); if (!(ix = fopen(path, "rb"))) return;
+    snprintf(path, sizeof(path), "%s\\LINKDATA0.BIN", dir); if (!(bin = fopen(path, "rb"))) { fclose(ix); return; }
+    snprintf(path, sizeof(path), "%s\\data\\moveset_orig", dir); CreateDirectoryA(path, NULL);
+    buf = (BYTE *)malloc(0x400000);
+    {   static const DWORD ex[15] = {0x57D2, 0x57D3, 0x57D4, 0x57D5, 0x57D6, 0x57FA, 0x57FB, 0x57FC, 0x57FD, 0x57FE, 0x57FF, 0x5800, 0x5801, 0x5802, 0x5803}; int xi;   /* (451) 追加武器 6 種 */
+        for (xi = 0; buf && xi < 15; xi++) { unsigned long long e[4]; FILE *o; id = ex[xi];
+            if (_fseeki64(ix, (long long)id * 32, SEEK_SET) || fread(e, 8, 4, ix) != 4 || !e[1] || e[2] > 0x400000) continue;
+            if (_fseeki64(bin, (long long)e[0], SEEK_SET) || fread(buf, 1, (size_t)e[2], bin) != e[2]) continue;
+            snprintf(path, sizeof(path), "%s\\data\\moveset_orig\\%04lX%s.bin", dir, id, e[3] ? "_z" : "");
+            if ((o = fopen(path, "wb")) != NULL) { fwrite(buf, 1, (size_t)e[2], o); fclose(o); n++; } } }
+    for (id = 0x5533; buf && id <= 0x5588; id++) {
+        unsigned long long e[4]; FILE *o;
+        if (_fseeki64(ix, (long long)id * 32, SEEK_SET) || fread(e, 8, 4, ix) != 4 || !e[1] || e[2] > 0x400000) continue;
+        if (_fseeki64(bin, (long long)e[0], SEEK_SET) || fread(buf, 1, (size_t)e[2], bin) != e[2]) continue;
+        snprintf(path, sizeof(path), "%s\\data\\moveset_orig\\%04lX%s.bin", dir, id, e[3] ? "_z" : "");
+        if ((o = fopen(path, "wb")) != NULL) { fwrite(buf, 1, (size_t)e[2], o); fclose(o); n++; }
+    }
+    free(buf); fclose(bin); fclose(ix);
+    mod_log("[動作のファイルの差し替え] (450) 今の LINKDATA0.BIN から %d 個を data\\moveset_orig に書き出した", n);
+}
+static void mv_install(const char *dir)
+{
+    char pat[MAX_PATH], path[MAX_PATH]; WIN32_FIND_DATAA fd; HANDLE fh; FILE *ix; unsigned long long endOff = 0;
+    snprintf(pat, sizeof(pat), "%s\\data\\moveset\\*.bin", dir);
+    if ((fh = FindFirstFileA(pat, &fd)) == INVALID_HANDLE_VALUE) return;
+    snprintf(path, sizeof(path), "%s\\LINKDATA.IDX", dir);
+    ix = fopen(path, "rb");
+    do {
+        DWORD id = strtoul(fd.cFileName, NULL, 16); FILE *f; unsigned long long e[4];
+        if (!ix || mvN >= MV_N || !id || id > 0x126AE || fd.nFileSizeLow < 16 || fd.nFileSizeLow > 0x4000000) continue;
+        if (_fseeki64(ix, (long long)id * 32, SEEK_SET) || fread(e, 8, 4, ix) != 4 || !e[1] || e[3]) continue;   /* 縮めた番号は まだ扱わない */
+        snprintf(mvR[mvN].path, MAX_PATH, "%s\\data\\moveset\\%s", dir, fd.cFileName); (void)f;   /* (448) 中身は 初めて読まれる時に読む */
+        mvR[mvN].data = NULL; mvR[mvN].id = id; mvR[mvN].size = fd.nFileSizeLow; mvR[mvN].off = e[0]; mvR[mvN].osize = (DWORD)e[1]; mvN++;
+    } while (FindNextFileA(fh, &fd));
+    FindClose(fh);
+    if (ix) {   /* 作り物の位置 = LINKDATA の一番後ろ + 余裕 */
+        unsigned long long e[4]; long long i = 0;
+        _fseeki64(ix, 0, SEEK_SET);
+        while (fread(e, 8, 4, ix) == 4) { if (e[1] && e[0] + e[2] > endOff) endOff = e[0] + e[2]; i++; }
+        fclose(ix);
+    }
+    mvEof = endOff;
+    {   int k; for (k = 0; k < mvN; k++) mvR[k].fake = mvR[k].off; }   /* (446) 位置は元のまま(ゲームはファイルの大きさで 読む所を切っていて、終わりより先は 0 バイトの読みを繰り返した)。大きさだけ変え、元の位置から始まる読みに 中身を渡す */
+    if (!mvN) return;
+    {   BYTE *b = (BYTE *)GetModuleHandleA(NULL);
+        IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(b + ((IMAGE_DOS_HEADER *)b)->e_lfanew);
+        IMAGE_DATA_DIRECTORY *dd = &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+        IMAGE_IMPORT_DESCRIPTOR *imp;
+        if (!dd->VirtualAddress) return;
+        for (imp = (IMAGE_IMPORT_DESCRIPTOR *)(b + dd->VirtualAddress); imp->Name; imp++) {
+            IMAGE_THUNK_DATA *on, *ft;
+            if (_stricmp((const char *)(b + imp->Name), "kernel32.dll") != 0) continue;
+            on = (IMAGE_THUNK_DATA *)(b + (imp->OriginalFirstThunk ? imp->OriginalFirstThunk : imp->FirstThunk));
+            ft = (IMAGE_THUNK_DATA *)(b + imp->FirstThunk);
+            for (; on->u1.AddressOfData; on++, ft++) {
+                DWORD old; const char *nm;
+                if (IMAGE_SNAP_BY_ORDINAL(on->u1.Ordinal)) continue;
+                nm = (const char *)((IMAGE_IMPORT_BY_NAME *)(b + on->u1.AddressOfData))->Name;
+                if (!strcmp(nm, "SetFilePointer") && !o_SetFilePointer) o_SetFilePointer = (PFN_SetFilePointer)ft->u1.Function;
+                if (!strcmp(nm, "ReadFile") && VirtualProtect(&ft->u1.Function, 4, PAGE_READWRITE, &old)) {
+                    o_ReadFile = (PFN_ReadFile)ft->u1.Function; ft->u1.Function = (DWORD)my_ReadFile; VirtualProtect(&ft->u1.Function, 4, old, &old); }
+            }
+        }
+        if (!o_SetFilePointer) o_SetFilePointer = (PFN_SetFilePointer)GetProcAddress(GetModuleHandleA("kernel32.dll"), "SetFilePointer");
+        if (!o_ReadFile) mvN = 0;
+    }
+}
+static void mv_status(FILE *f)
+{
+    int k;
+    if (!mvN) return;
+    fprintf(f, "[動作のファイルの差し替え] (446) %d 個、ReadFile %lu 回(LINKDATA %lu 回、終わりより先 %lu 回)。読んだファイル:", mvN, mvRF, mvRFLd, mvFar);
+    for (k = 0; k < mvNameN; k++) { char a[200]; WideCharToMultiByte(CP_UTF8, 0, mvName[k], -1, a, sizeof(a), NULL, NULL); fprintf(f, " %s |", a); }
+    fprintf(f, "\r\n");
+    for (k = 0; k < mvN; k++) {
+        DWORD rec = g_base + A(0xBAB598) + 0x140 + mvR[k].id * 0x18; int j;
+        fprintf(f, "  番号 %lX: 元 %lX バイト(位置 %llX)→ %lX バイト、表 %s(位置の場所 +%d)、読んだ %lu 回 %lu バイト。表:", mvR[k].id, mvR[k].osize, mvR[k].off, mvR[k].size,
+                mvR[k].patched == 1 ? "書いた" : mvR[k].patched == -2 ? "元に戻した" : mvR[k].patched < 0 ? "位置が見つからない" : "まだ", mvR[k].fld * 4, mvR[k].reads, mvR[k].bytes);
+        if (!IsBadReadPtr((void *)rec, 0x18)) for (j = 0; j < 6; j++) fprintf(f, " %08lX", ((DWORD *)rec)[j]);
+        fprintf(f, "\r\n");
+    }
 }
 static void res_iat_install(void)
 {
@@ -6894,14 +8253,28 @@ static void setup_features(void)
         add_site(f, "+786F4C", 0x786F4C, 5, b_si, hk_lsSit, &R_lsSit); }
 
     /* 4c. (362) 戦場の曲(初期設定曲): [StageRule] Bgm番号 */
-    f = add_feature("戦場の曲", sbOn != 0 || bgProbe);   /* (363) 曲を鳴らす +32D720 の入口で */
+    f = add_feature("戦場の曲", sbOn != 0 || bgProbe || bmrN > 0);   /* (420) BgmRandom も */
+    P_bgmAvail = g_base + A(0x5B3400);
+    P_bgPlayFn = g_base + A(0x32D720);   /* (421) */   /* (363) 曲を鳴らす +32D720 の入口で */
     add_site(f, "+32D720", 0x32D720, 6, b_prolog, hk_bgPlay, &R_bgPlay);
     {   static const BYTE b_s0[] = {0x8B, 0x76, 0x04, 0x81, 0xFE, 0x96, 0x00, 0x00, 0x00}, b_s1[] = {0x8B, 0x70, 0x04, 0xD9, 0x5C, 0x24, 0x18}, b_s2[] = {0x8B, 0x86, 0x40, 0x03, 0x00, 0x00};
         add_site(f, "+7217C4", 0x7217C4, 9, b_s0, hk_bgS0, &R_bgS0);
         add_site(f, "+72145B", 0x72145B, 7, b_s1, hk_bgS1, &R_bgS1);
         add_site(f, "+721A3E", 0x721A3E, 6, b_s2, hk_bgS2, &R_bgS2); }
     {   static const BYTE b_bn[] = {0x8D, 0x88, 0x44, 0xFD, 0xFF, 0xFF};
-        f = add_feature("曲名の調べ", bgProbe);
+        /* (423) 曲 700〜849 の曲名(+5AD940)・説明(+5AD8F0)は DLC の物 [9C3C2C] から(無ければ 空)。[Text] に 18579 / 19429 + 曲 が有れば 普段の文(表 5)の方へ */
+        int nmOn = 0, s2;
+        for (s2 = 700; s2 <= 849 && !nmOn; s2++) nmOn = bgm_nameOv((DWORD)s2, 0) || bgm_nameOv((DWORD)s2, 1);
+        f = add_feature("曲 700〜849 の曲名([Text])", nmOn);
+        {   DWORD a0 = g_base + A(0x5AD940), a1 = g_base + A(0x5AD8F0);
+            if (nmOn && A(0x5AD940) && A(0x5AD8F0) && !IsBadReadPtr((void *)a0, 0x10) && !IsBadReadPtr((void *)a1, 0x10) && *(BYTE *)(a0 + 0xC) == 0x77 && *(BYTE *)(a1 + 0xC) == 0x77) {
+                L_bgNm0 = a0 + 0xE + (signed char)*(BYTE *)(a0 + 0xD); L_bgNm1 = a1 + 0xE + (signed char)*(BYTE *)(a1 + 0xD);
+                if (*(BYTE *)L_bgNm0 == 0x05 && *(BYTE *)L_bgNm1 == 0x05) {
+                    add_site(f, "+5AD940", 0x5AD940, 6, b_bn, hk_bgNm0, &R_bgNm0);
+                    add_site(f, "+5AD8F0", 0x5AD8F0, 6, b_bn, hk_bgNm1, &R_bgNm1);
+                } else mod_log("[BGM] (423) 曲名の場所が違う(+%lX +%lX)", L_bgNm0 - g_base, L_bgNm1 - g_base);
+            } }
+        f = add_feature("曲名の調べ", bgProbe && !nmOn);
         add_site(f, "+5AD940", 0x5AD940, 6, b_bn, hk_bgName, &R_bgName); }
 
     /* (375) [Debug] ItemProbe=1: 物を置く +66E600(アイテムの番号 [esp+4])・物を作る +65DB60(ecx = 種類、0x7A〜0x7E = アイテム・箱)を DW8E_ItemProbe.txt に。
@@ -7190,7 +8563,7 @@ static void setup_features(void)
         static const BYTE e_g[] = {0x25, 0x00, 0x01, 0x00, 0x00};                                   /* and eax,0x100 */
         static const BYTE e_p[] = {0x8B, 0x57, 0x1C, 0x50, 0x8B, 0xCE, 0xFF, 0xD2};                 /* mov edx,[edi+1C] / push eax / mov ecx,esi / call edx */
         static const BYTE e_s[] = {0x8B, 0x50, 0x14, 0x68, 0x40, 0x38, 0x00, 0x00, 0x51, 0x8B, 0xCF, 0xD9, 0x1C, 0x24, 0xFF, 0xD2};   /* mov edx,[eax+14] / push 3840 / push ecx / mov ecx,edi / fstp [esp] / call edx */
-        f = add_feature("オートバトル", cfg.abEnable || afAiOn[0] || afAiOn[1] || sdOn || cfg.airOn || cfg.npcUnstuck || ciMs || ghMs[0] || ghMs[1] || gxMs[0] || gxMs[1] || cfg.faceTgt == 3 || cfg.faceAI == 2 || hzMs || hzHits || gmSide || gmBack || aeMs || ukFace || rgOn || rnOn);   /* (85) 空中の無双も AI のボタンの割り込み(+6F0EA7)を使う */
+        f = add_feature("オートバトル", cfg.abEnable || afAiOn[0] || afAiOn[1] || sdOn || cfg.airOn || cfg.npcUnstuck || ciMs || ghMs[0] || ghMs[1] || gxMs[0] || gxMs[1] || cfg.faceTgt == 3 || cfg.faceAI == 2 || hzMs || hzHits || gmSide || gmBack || aeMs || ukFace || rgOn || rnOn || spProbe || stOn);   /* (85) 空中の無双も AI のボタンの割り込み(+6F0EA7)を使う */
         add_site(f, "+6F0E34", 0x6F0E34, 5, e_g, hk_abGate1, &R_abGate1);
         add_site(f, "+6F0E8A", 0x6F0E8A, 5, e_g, hk_abGate2, &R_abGate2);
         add_site(f, "+5F8657", 0x5F8657, 8, e_p, hk_abPad, &R_abPad);
@@ -7273,6 +8646,7 @@ static void setup_features(void)
         static const BYTE e_ctl[] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8, 0x83, 0xEC, 0x30};   /* (266) +352D50: push ebp / mov ebp,esp / and esp,-8 / sub esp,30(edi = カメラの制御) */
         f = add_feature("カメラの物の調べ", gwMode == 8 || gwMode == 9);
         add_site(f, "+343770", 0x343770, 12, e_cam, hk_camObj, &R_camObj);
+        f = add_feature("カメラの制御(+352D50)", gwMode == 8 || gwMode == 9 || !cpReturn || cpAir || cpPull != 1.0f || stOn || cpHoldOn);   /* (424) カメラの上下でも使う */
         add_site(f, "+352D50", 0x352D50, 9, e_ctl, hk_camCtl, &R_camCtl);
     }
     {   /* (275) [Target] LockCamera: 右スティックでカメラを回す関数 +353F60 の入口 9 バイト(esi = カメラの制御) */
@@ -7470,6 +8844,29 @@ static void setup_features(void)
                     L_bgmRes = g_base + A(0x32B990);
                     add_site(fa, "+32B8DB", 0x32B8DB, 6, e_br, hk_bgmRes, &R_bgmRes);
                 }
+                {   /* (420) 戦場の印 2 = 両方: 曲選びの一覧 +7E0FE5 と 軍略の曲のランダムの候補 +4742C2 */
+                    static const BYTE e_t[] = {0x6A, 0x00, 0x68, 0x00, 0x10, 0x00, 0x00}, e_s[] = {0x80, 0x78, 0x06, 0x00, 0x0F, 0x85, 0xA5, 0x00, 0x00, 0x00};
+                    Feature *fl = add_feature("曲の一覧の印(軍略・戦場・両方)", bgmSetN > 0);
+                    DWORD a1 = g_base + A(0x7E0FE5), a2 = g_base + A(0x4742C2);
+                    if (fl->enabled && A(0x7E0FE5) && A(0x4742C2) && !IsBadReadPtr((void *)a1, 0xD0) && !IsBadReadPtr((void *)a2, 10)
+                        && *(BYTE *)(a1 + 0x17) == 0x66 && *(WORD *)(a1 + 0x1C) == 0x840F && *(WORD *)(a1 + 0x11) == 0x840F && *(BYTE *)(a2 + 5) == 0x85) {
+                        DWORD a10a6 = a1 + 0x11 + 6 + *(DWORD *)(a1 + 0x13);
+                        L_bgTabNo = a1 + 0x1C + 6 + *(DWORD *)(a1 + 0x1E);
+                        L_bgTabCat = *(BYTE *)(a10a6 + 4) == 0x75 ? a10a6 + 6 + (signed char)*(BYTE *)(a10a6 + 5) : 0;
+                        L_bgStrNo = a2 + 10 + *(DWORD *)(a2 + 6);
+                        mod_log("[BGM] (420) 一覧の行き先 +%lX / +%lX / +%lX", L_bgTabNo - g_base, L_bgTabCat - g_base, L_bgStrNo - g_base);
+                        if (L_bgTabCat) {
+                            add_site(fl, "+7E0FE5", 0x7E0FE5, 7, e_t, hk_bgTab, &R_bgTab);
+                            add_site(fl, "+4742C2", 0x4742C2, 10, e_s, hk_bgStr, &R_bgStr);
+                            {   /* (422) 戦場の曲のランダムの候補(引数 ≠ 0)+4742AE: cmp byte [eax+6],0 / jmp +474363(je 入れない)。3 = どこにも出さない も入れない */
+                                static const BYTE e_b[] = {0x80, 0x78, 0x06, 0x00, 0xE9, 0xAC, 0x00, 0x00, 0x00};
+                                DWORD a3 = g_base + A(0x4742AE), t3 = 0;
+                                if (A(0x4742AE) && !IsBadReadPtr((void *)a3, 9) && *(BYTE *)(a3 + 4) == 0xE9) t3 = a3 + 9 + *(DWORD *)(a3 + 5);
+                                if (t3 && !IsBadReadPtr((void *)t3, 2) && *(BYTE *)t3 == 0x74) { L_bgBatAdd = t3 + 2; add_site(fl, "+4742AE", 0x4742AE, 9, e_b, hk_bgBat, &R_bgBat); }
+                            }
+                        }
+                    }
+                }
             }
         }
         f = add_feature("マップの差し替え", mapRemapN > 0 || mapPortN > 0);
@@ -7483,11 +8880,101 @@ static void setup_features(void)
         add_site(f, "+5377EB", 0x5377EB, 6, e_lp, hk_linkProbe, &R_linkProbe);
         add_site(f, "+537B05", 0x537B05, 6, e_lp, hk_linkProbe2, &R_linkProbe2);
     }
+    {   /* (460) [Debug] EditList=1 */
+        flOn = GetPrivateProfileIntA("Debug", "EditList", 0, g_ini) != 0;
+        {   /* (475) [Body] 体型のバーの段(真ん中 ± 段の数) */
+            static const char *kn[6] = {"HeadRange", "ThickRange", "HeightRange", "ArmRange", "WaistRange", "ChestRange"}; int q, mx;
+            for (q = 0; q < 6; q++) { bdR[q] = GetPrivateProfileIntA("Body", kn[q], bdC[q], g_ini); mx = q == 1 || q == 2 ? 100 : 60; if (bdR[q] < 1 || bdR[q] > mx) bdR[q] = bdC[q]; if (bdR[q] != bdC[q]) bdRangeOn = 1; }
+            f = add_feature("体型のバーの段", bdRangeOn && g_ver == 0);
+            { static const BYTE e[] = {0x0F, 0xB6, 0x44, 0x18, 0x61}; add_site(f, "+3D5C37", 0x3D5C37, 5, e, hk_bdUi, &R_bdUi); }
+            { static const BYTE e[] = {0x88, 0x44, 0x29, 0x61, 0x8B, 0x4C, 0x24, 0x24}; add_site(f, "+33E9", 0x33E9, 8, e, hk_bdSet, &R_bdSet); }
+            { static const BYTE e[] = {0x0F, 0xB6, 0x44, 0x11, 0x62, 0x0F, 0xB6, 0x4C, 0x11, 0x63}; add_site(f, "+80FF07", 0x80FF07, 10, e, hk_bdTH, &R_bdTH); }
+            { static const BYTE e[] = {0x0F, 0xB6, 0x41, 0x63, 0x83, 0xE8, 0x0A}; add_site(f, "+590A44", 0x590A44, 7, e, hk_bdH2, &R_bdH2); }
+            { static const BYTE e[] = {0x0F, 0xB6, 0x54, 0x02, 0x63, 0x89, 0x54, 0x24, 0x0C}; add_site(f, "+54FC5C", 0x54FC5C, 9, e, hk_bdH3, &R_bdH3); }
+            f = add_feature("体型のバーの段 2", bdRangeOn && g_ver == 0);
+            { static const BYTE e[] = {0x0F, 0xB6, 0x4C, 0x01, 0x61}; add_site(f, "+810334", 0x810334, 5, e, hk_bdHead, &R_bdHead); }
+            { static const BYTE e[] = {0x0F, 0xB6, 0x44, 0x08, 0x64}; add_site(f, "+81068B", 0x81068B, 5, e, hk_bdArm, &R_bdArm); }
+            { static const BYTE e[] = {0x0F, 0xB6, 0x44, 0x01, 0x65}; add_site(f, "+810935", 0x810935, 5, e, hk_bdWaist, &R_bdWaist); }
+            { static const BYTE e[] = {0x0F, 0xB6, 0x40, 0x66, 0x3B, 0xFE}; add_site(f, "+810C40", 0x810C40, 6, e, hk_bdChest, &R_bdChest); }
+            { static const BYTE e[] = {0x69, 0xC9, 0xD8, 0x00, 0x00, 0x00}; add_site(f, "+590B4A", 0x590B4A, 6, e, hk_bdW2, &R_bdW2); }
+        }
+        {   /* (474) [Body] 体型のバーの効きの倍率 */
+            static const char *kn[5] = {"HeadScale", "HeightScale", "ThickScale", "ArmScale", "WaistScale"}; int q; char t[32];
+            for (q = 0; q < 5; q++) { GetPrivateProfileStringA("Body", kn[q], "1", t, sizeof(t), g_ini); bdM[q] = atof(t); if (!(bdM[q] >= 0.0 && bdM[q] <= 10.0)) bdM[q] = 1.0; if (bdM[q] != 1.0) bdOn = 1; }
+        }
+        clOn = GetPrivateProfileIntA("Edit", "CrossGender", 0, g_ini) != 0;   /* (462) */
+        edWarnOn = GetPrivateProfileIntA("Edit", "Warning", 1, g_ini) != 0;   /* (476) */
+        etdOn = GetPrivateProfileIntA("Debug", "EditTableDump", 0, g_ini) != 0;   /* (478) */
+        gdSec = GetPrivateProfileIntA("Debug", "GroupDump", 0, g_ini); if (gdSec > 600) gdSec = 600;   /* (481) */
+        snOn = GetPrivateProfileIntA("Debug", "SnapKey", 0, g_ini) != 0;   /* (483) */
+        {   int t; for (t = 0; t < 0x2A; t++) osPw[t] = 1.0f; }
+        osMorN = os_parse("OfficerMorale", osMor, 256, 0, 4); osPowN = os_parse("OfficerPower", osPow, 256, 0.1, 10);   /* (485) */
+        if (osMorN || osPowN) mod_log("[設定] (485) 武将ごとの戦意 %d 件・強さ %d 件", osMorN, osPowN);
+        clMask = GetPrivateProfileIntA("Edit", "CrossLists", 0xDCC, g_ini);
+        arOn = clOn && GetPrivateProfileIntA("Edit", "CrossArmor", 0, g_ini) != 0;   /* (506) */
+        upBlock = GetPrivateProfileIntA("Edit", "BlockUpload", 1, g_ini) != 0;   /* (507) */
+        {   static const BYTE e1[] = {0xE8, 0xAE, 0x92, 0x31, 0x00}, e2[] = {0xE8, 0xAA, 0x20, 0x2C, 0x00}, e3[] = {0xE8, 0x1E, 0xE1, 0x2B, 0x00};
+            f = add_feature("エディットのアップロードを止める(BlockUpload)", upBlock && g_ver == 0);
+            add_site(f, "+4D52BD", 0x4D52BD, 5, e1, hk_upB5, &R_upB5);
+            add_site(f, "+52C4C1", 0x52C4C1, 5, e2, hk_upB4, &R_upB4);
+            add_site(f, "+53044D", 0x53044D, 5, e3, hk_upB3, &R_upB3); }
+        clMax = GetPrivateProfileIntA("Edit", "CrossMax", 200, g_ini); if (clMax < 1 || clMax > 200) clMax = 200;
+        f = add_feature("エディットの一覧の調べ", (flOn || clOn) && g_ver == 0);
+        { static const BYTE e[] = {0x8B, 0x44, 0x24, 0x08, 0x85, 0xC0}; add_site(f, "+7B1090", 0x7B1090, 6, e, hk_fl0, &R_fl0); }
+        { static const BYTE e[] = {0x8B, 0x4C, 0x24, 0x04, 0x85, 0xC9}; add_site(f, "+7B10F0", 0x7B10F0, 6, e, hk_fl1, &R_fl1); }
+        { static const BYTE e[] = {0x8B, 0x44, 0x24, 0x04, 0x85, 0xC0}; add_site(f, "+7B1120", 0x7B1120, 6, e, hk_fl2, &R_fl2); }
+        { static const BYTE e[] = {0x8B, 0x44, 0x24, 0x04, 0x85, 0xC0}; add_site(f, "+7B1160", 0x7B1160, 6, e, hk_fl3, &R_fl3); }
+        { static const BYTE e[] = {0x8B, 0x44, 0x24, 0x04, 0x85, 0xC0}; add_site(f, "+7B11A0", 0x7B11A0, 6, e, hk_fl4, &R_fl4); }
+        { static const BYTE e[] = {0x8B, 0x44, 0x24, 0x04, 0x85, 0xC0}; add_site(f, "+7B11D0", 0x7B11D0, 6, e, hk_fl5, &R_fl5); }
+        f = add_feature("エディットの一覧の調べ 2", (flOn || clOn) && g_ver == 0);   /* (461) 1 つの機能は 8 か所までなので分ける */
+        { static const BYTE e[] = {0x83, 0x7C, 0x24, 0x08, 0x00, 0x8B, 0x44, 0x24, 0x04}; add_site(f, "+7B1200", 0x7B1200, 9, e, hk_fl6, &R_fl6); }
+        { static const BYTE e[] = {0x83, 0x7C, 0x24, 0x08, 0x00, 0x8B, 0x44, 0x24, 0x04}; add_site(f, "+7B1240", 0x7B1240, 9, e, hk_fl7, &R_fl7); }
+        { static const BYTE e[] = {0x83, 0x7C, 0x24, 0x08, 0x00, 0x8B, 0x44, 0x24, 0x04}; add_site(f, "+7B1280", 0x7B1280, 9, e, hk_fl8, &R_fl8); }
+        { static const BYTE e[] = {0x83, 0x7C, 0x24, 0x08, 0x00, 0x8B, 0x44, 0x24, 0x04}; add_site(f, "+7B12C0", 0x7B12C0, 9, e, hk_fl9, &R_fl9); }
+        { static const BYTE e[] = {0x83, 0x7C, 0x24, 0x08, 0x00, 0x8B, 0x44, 0x24, 0x04}; add_site(f, "+7B1300", 0x7B1300, 9, e, hk_fl10, &R_fl10); }
+        { static const BYTE e[] = {0x83, 0x7C, 0x24, 0x08, 0x00, 0x8B, 0x44, 0x24, 0x04}; add_site(f, "+7B1340", 0x7B1340, 9, e, hk_fl11, &R_fl11); }
+    }
+    {   /* (458) [Edit] CrossGender=1: エディットの部品の 異性の物 */
+        static const BYTE e_ce[] = {0x81, 0xEC, 0x98, 0x00, 0x00, 0x00};
+        ceOn = GetPrivateProfileIntA("Edit", "CrossGender", 0, g_ini) != 0;
+        ceMask = GetPrivateProfileIntA("Edit", "CrossSlots", 0x3C1F, g_ini);
+        {   static const BYTE e_tg[] = {0x74, 0x04, 0x8B, 0x00, 0xEB, 0x02};   /* (465) +5D80E0 の 2 つ目の引き当て(+34200)が無い時 null+4 で落ちる(女に男の装飾)→ 何もせず戻る */
+            f = add_feature("エディットの異性の部品の守り", clOn && g_ver == 0);
+            add_site(f, "+5D810D", 0x5D810D, 6, e_tg, hk_tgGuard, &R_tgGuard); }
+        {   static const BYTE e_ts[] = {0x8B, 0x46, 0x38, 0xD9, 0x1C, 0x24};   /* (467) +5C2F0E mov eax,[esi+0x38]; fstp [esp] */
+            f = add_feature("エディットの文字の守り", clOn && g_ver == 0);
+            add_site(f, "+5C2F0E", 0x5C2F0E, 6, e_ts, hk_tsOk, &R_tsOk); }
+        {   static const BYTE e_cl[] = {0x51, 0x83, 0x7F, 0x50, 0x00};   /* (462) +5BEAE0 一覧を作る所の入口(edi = 一覧の物) */
+            f = add_feature("エディットの一覧に異性の部品", clOn && g_ver == 0);
+            add_site(f, "+5BEAE0", 0x5BEAE0, 5, e_cl, hk_clPre, &R_clPre);
+            {   static const BYTE e_cp[] = {0x89, 0x47, 0x24, 0xC7, 0x47, 0x1C, 0x00, 0x00, 0x00, 0x00}; add_site(f, "+5BEBBD", 0x5BEBBD, 10, e_cp, hk_clPost, &R_clPost); } }   /* (468) */
+        {   static const BYTE e_ar[] = {0x83, 0xFB, 0x0D, 0x77, 0x48};   /* (506) +001A0D cmp ebx,0xd; ja +1A5A(枠ごとの DLC の確かめの前) */
+            f = add_feature("エディットの防具の異性(CrossArmor)", arOn && ceOn && g_ver == 0);
+            add_site(f, "+001A0D", 0x1A0D, 5, e_ar, hk_arGet, &R_arGet);
+            R_arRet = g_base + 0x1B95; R_arBad = g_base + 0x1A5A; }
+        f = add_feature("エディットの男女の部品", ceOn && g_ver == 0);
+        add_site(f, "+807C60", 0x807C60, 6, e_ce, hk_ceLook, &R_ceLook);
+        {   static const BYTE e_pe[] = {0x8B, 0x44, 0xB4, 0x5C, 0x03, 0xC3}; add_site(f, "+80ECA5", 0x80ECA5, 6, e_pe, hk_peFix, &R_peFix); }   /* (466) */
+        {   static const BYTE e_cm[] = {0x83, 0xEC, 0x78, 0x8D, 0x88, 0x08, 0x02, 0x00, 0x00}; add_site(f, "+808160", 0x808160, 9, e_cm, hk_cmLook, &R_cmLook); }   /* (464) */
+    }
+    {   /* (448) [Debug] MovesetLog=1: 動作の組の番号 → ファイルの番号(+5D1A80)を DW8E_MovesetLog.txt に(その時の 1P の武器の種類も) */
+        static const BYTE e_mn[] = {0x8D, 0x88, 0x61, 0xFD, 0xFF, 0xFF};
+        mnOn = GetPrivateProfileIntA("Debug", "MovesetLog", 0, g_ini) != 0;
+        f = add_feature("動作の組の番号の調べ", mnOn && g_ver == 0);
+        add_site(f, "+5D1A80", 0x5D1A80, 6, e_mn, hk_mvNum, &R_mvNum);
+    }
+    {   /* (439) [Debug] MotionDump: LINKDATA を読む入れ物を覚える(動作のデータが どの番号のファイルか) */
+        static const BYTE e_lb[] = {0x8B, 0xD0, 0x89, 0x44, 0x24, 0x0C};
+        int md = GetPrivateProfileIntA("Debug", "MotionDump", 0, g_ini) != 0;
+        f = add_feature("LINKDATA の入れ物の調べ", md && g_ver == 0);
+        add_site(f, "+537B81", 0x537B81, 6, e_lb, hk_ldBuf, &R_ldBuf);
+    }
     {   /* (282) [Base] MainCampMove: 拠点を配る +736910 の入口(sub esp,0xF5C) */
         static const BYTE e_mp2[] = {0x81, 0xEC, 0x5C, 0x0F, 0x00, 0x00, 0xA1};
         {   char mm2[8]; GetPrivateProfileStringA("Base", "MainCampMove", "", mm2, sizeof(mm2), g_ini);   /* (283) 設定を読む前に ここが来るので ini を直接見る */
             cpFixOn = GetPrivateProfileIntA("Conquest", "CompanionLvFix", 1, g_ini) != 0;   /* (310) */
-            f = add_feature("本陣を移す", mm2[0] != 0 || rnFill[0] || rnFill[1] || rnProbe || cpFixOn || raidOn); }
+            aw_load();   /* (412) */
+            f = add_feature("本陣を移す", mm2[0] != 0 || rnFill[0] || rnFill[1] || rnProbe || cpFixOn || raidOn || awOn); }
         add_site(f, "+736910", 0x736910, 6, e_mp2, hk_mcmPre, &R_mcmPre);
     }
     {   /* (348) [Raid] RaidList: レイドシナリオの一覧の 6 つ目を出す・右の欄の文の番号・レイドの確定で 仮の枠と勝ち抜き */
@@ -7559,6 +9046,14 @@ static void setup_features(void)
                 int k;
                 for (k = 0; k < 24; k++) cqMap[k] = -1;
                 cqMapN = 0;
+                {   /* (401) StageMapTypes = 置き換える戦いの種類(戦いの情報 +0x640)。(402) 既定 all,-12 = 全部、ただし 12(依頼戦)は除く。
+                       ユーザーの試験: 依頼戦 = 種類 12(地域 255・専用の戦場)、旗揚げ = 種類 4(地域の戦場)。「-番号」= その種類を除く */
+                    char tt[128], *tq = tt;
+                    GetPrivateProfileStringA("Conquest", "StageMapTypes", "all,-12", tt, sizeof(tt), g_ini);
+                    memset(cqTypeOk, 0, sizeof(cqTypeOk)); cqTypeAll = 0;
+                    if (!_strnicmp(tt, "all", 3)) { memset(cqTypeOk, 1, sizeof(cqTypeOk)); tq += 3; }
+                    while (*tq) { char *e; long v = strtol(tq, &e, 10); if (e == tq) { tq++; continue; } tq = e; if (v < 0 && v > -256) cqTypeOk[-v] = 0; else if (v >= 0 && v < 256) cqTypeOk[v] = 1; }
+                }
                 GetPrivateProfileStringA("Conquest", "StageMap", "", s, sizeof(s), g_ini);
                 while (*q) {
                     int a1, a2, used = 0;
@@ -8184,8 +9679,10 @@ static void setup_features(void)
                         if (g_ver == 0) add_site(f,  "+512D40", 0x512D40, 9, e_fu, hk_frUpd, &R_frUpd);
                         {   /* (152) 試験: 参加の画面の状態 1(参加の窓を出した後)をすぐ 2(終わり)に進めない = 状態 1 のまま */
                             static const BYTE e_s1[] = {0xC7, 0x87, 0x08, 0x79, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00}, n_s1[] = {0xC7, 0x87, 0x08, 0x79, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00};
-                            if (g_ver == 0) add_data_site(f,  "+512E12", 0x512E12, 10, e_s1, n_s1);
-                        }   /* 日本語版だけ(英語版は画面の中の並びが違う) */
+                            static const BYTE e_s1e[] = {0xC7, 0x87, 0x08, 0xE9, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00}, n_s1e[] = {0xC7, 0x87, 0x08, 0xE9, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00};
+                            if (g_ver == 1) add_data_site(f, "+512E12", 0x512E12, 10, e_s1e, n_s1e);   /* (394) 英語版 +511F62(画面の中の並びが +0x7000 後ろ) */
+                            else add_data_site(f, "+512E12", 0x512E12, 10, e_s1, n_s1);                /* (394) 中国語版 +511E42 も */
+                        }
                     }
                 }
             }
@@ -8208,7 +9705,7 @@ static void setup_features(void)
         }
         {   /* (154) フレームの待ち +2D8805(sub esp,0x44 / cmp byte [eax+0xA],0) */
             static const BYTE e_fw[] = {0x83, 0xEC, 0x44, 0x80, 0x78, 0x0A, 0x00};
-            f = add_feature("フレームの間隔", cfg.fwPrecise != 0 || cfg.fwStats != 0 || cfg.wxOn != 0 || cfg.envProbe != 0 || rnOn || raidOn || cfg.frqOn || navDumpOn || mePosKey || meShow || hudKey);
+            f = add_feature("フレームの間隔", cfg.fwPrecise != 0 || cfg.fwStats != 0 || cfg.wxOn != 0 || cfg.envProbe != 0 || rnOn || raidOn || cfg.frqOn || navDumpOn || mePosKey || meShow || hudKey || bgmSetN || bmrN || !cpReturn || cpAir || cpPull != 1.0f || epOn || stOn || cpHoldOn || GetPrivateProfileIntA("Debug", "EditSample", 0, g_ini));   /* (459) */   /* (421) 曲の表・曲のランダム、(424) カメラの上下 */
             add_site(f, "+2D8805", 0x2D8805, 7, e_fw, hk_wait, &R_wait);
             fwOn = cfg.fwPrecise;
         }
@@ -8253,7 +9750,7 @@ static void setup_features(void)
             dof_apply();
             if (cfg.dofKey) CloseHandle(CreateThread(NULL, 0, dof_thread, NULL, 0, NULL));
         }
-        f = add_feature("動きの条件の調べ", cfg.ukemiProbe != 0 || cfg.ukemiFix >= 0 || cfg.ukemiAny != 0 || ukAddN || cfg.tgDbl != 0 || cfg.faceTgt != 0 || cfg.faceAI != 0 || ukFace || aeMs || apOn || acW != 1.0 || acH != 1.0 || rgOn || aswMode || mpProbe || mbMode);   /* (255) AI の切り替え攻撃を止める (360) 無双の調べ */
+        f = add_feature("動きの条件の調べ", cfg.ukemiProbe != 0 || cfg.ukemiFix >= 0 || cfg.ukemiAny != 0 || ukAddN || cfg.tgDbl != 0 || cfg.faceTgt != 0 || cfg.faceAI != 0 || ukFace || aeMs || apOn || acW != 1.0 || acH != 1.0 || rgOn || aswMode || mpProbe || mbMode || spProbe || stOn || tnOn || dcOn || cbOn || jkOn);   /* (447) 技の追加・ダッシュも (255) AI の切り替え攻撃を止める (360) 無双の調べ */
         add_site(f, "+667B80", 0x667B80, 6, e_ue, hk_condEval, &R_condEval);
     }
     {   /* (126) 強化の表を持つ物を集める(強化の残り時間の表示のため): +6769E0 */
@@ -8323,6 +9820,15 @@ static void setup_features(void)
     /* 12c. 拠点を攻める速さ: FUN_00ee5fd0(+725FD0、AI の武将ごとに呼ばれる)は、武将が敵の拠点にいると、減らす量(edi、普通は 1)を
            拠点の記録([基準]+0xDC5BC+番号×0x2E8)の +0xBC から引く(call +6AEAA0)。耐久力(+0xB8)は毎秒 +0xBC などから計算し直される
            (FUN_00ed0840、+7109B7)。プレイヤーは対象外(+0x68 bit8 で除外)。減らす量に軍ごとの倍率を掛ける(2026-10-30)。 */
+    {   static const BYTE e_os[] = {0xD9, 0x5C, 0x24, 0x48, 0x89, 0x54, 0x24, 0x28};   /* (485) +7784BD fstp [esp+48] / mov [esp+28],edx(画面外の戦闘の 攻める側の戦意の倍率) */
+        f = add_feature("武将ごとの画面外の強さ", osPowN > 0 && g_ver == 0);
+        add_site(f, "+7784BD", 0x7784BD, 8, e_os, hk_osMul, &R_osMul);
+    }
+    {   static const BYTE e_bk[] = {0x8B, 0xCF, 0xE8, 0x40, 0x42, 0xF3, 0xFF};   /* (481) +77A859 mov ecx,edi / call +6AEAA0(拠点の兵を倒した時の 耐久力の減り) */
+        bkCall = g_base + 0x6AEAA0;
+        f = add_feature("拠点の中で倒した時の耐久力", (bkBase != 1 || bkPer != 0) && g_ver == 0);
+        add_site(f, "+77A859", 0x77A859, 7, e_bk, hk_bkKill, &R_bkKill);
+    }
     baseCapMul[0] = (float)cfg.baseCapAlly;
     baseCapMul[1] = (float)cfg.baseCapEnemy;
     {
@@ -8463,6 +9969,27 @@ static void setup_features(void)
     add_site(f, "+6545F5", 0x6545F5, 2, b_sl1, NULL, NULL);            /* call eax(効果->+0xC) */
     add_site(f, "+6545F7", 0x6545F7, 8, b_sl2, hk_slowCap, &R_slowCap); /* fmul [esp+10] / fstp [esp+10] */
     add_site(f, "+6545FF", 0x6545FF, 7, b_sl3, NULL, NULL);            /* cmp byte ptr [edi+308],0 */
+    {   /* (411) [FreeLevel] フリーモードの Lv の選択肢(+79F0D0 味方 / +79F180 敵、番号 0〜5 → Lv−1、6 = ランダム)。画面の数字もこの関数から */
+        static const BYTE b_lv[] = {0x83, 0xF8, 0x06, 0x77, 0x76};
+        lv_load();
+        f = add_feature("フリーモードの Lv の選択肢", lvOn);
+        add_site(f, "+79F0E2", 0x79F0E2, 5, b_lv, hk_lvAlly, &R_lvAlly);     /* (413) +79F0D0 = 画面の「レベル(敵軍)」の行(窓 +0x1D24)→ lv_pick(1) */
+        add_site(f, "+79F192", 0x79F192, 5, b_lv, hk_lvEnemy, &R_lvEnemy);   /* +79F180 = 「レベル(味方軍)」の行(窓 +0x1D20)→ lv_pick(0) */
+        {   static const BYTE b_l1[] = {0x8B, 0x74, 0x24, 0x54, 0x51}, b_l2[] = {0x8B, 0x74, 0x24, 0x44, 0x51};   /* (412) mov esi,[esp+X] / push ecx */
+            lvLblDisp[0] = 0x54; lvLblDisp[1] = g_ver == 1 ? 0x3C : 0x44; lvLblDisp[2] = g_ver == 1 ? 0x3C : 0x44;
+            if (lvRndN[0] > 0 || lvRndN[1] > 0) { add_site(f, "+7DDCF8", 0x7DDCF8, 5, b_l1, hk_lvLbl1, &R_lvLbl1); add_site(f, "+7DF178", 0x7DF178, 5, b_l2, hk_lvLbl2, &R_lvLbl2);
+                add_site(f, "+7DEE39", 0x7DEE39, 5, b_l2, hk_lvLbl3, &R_lvLbl3); } }   /* (413) 味方軍の行(+79F180 の後) */
+    }
+    {   /* (413) [AiWeapon] フリー: +460700(Lv を決める)の終わり +4608F3(mov ecx,[esp+3C] / pop edi)で aw_one(edi) */
+        static const BYTE b_aw[] = {0x8B, 0x4C, 0x24, 0x3C, 0x5F};
+        f = add_feature("AI の武器を Lv で(フリー)", awOn && awFree);
+        add_site(f, "+4608F3", 0x4608F3, 5, b_aw, hk_aw460, &R_aw460);
+    }
+    {   /* (406) [Move] 移動の速さ: FUN_00e14400 の終わり +654869 で 走る動作の時だけ 動きの速さに倍率 */
+        static const BYTE b_mv[] = {0xD9, 0x47, 0x20, 0xD9, 0x5F, 0x1C};
+        f = add_feature("移動の速さ(歩く・走る動作)", mvOn || mvProbe || stOn);   /* (433) ステップの速さにも使う */
+        add_site(f, "+654869", 0x654869, 6, b_mv, hk_mvRate, &R_mvRate);
+    }
 
     /* 16. 反撃の猶予の有無: FUN_00e2e300(Ghidra 0xE2E300、呼び出し元 FUN_00e36860)は、その武将の相性がプレイヤーより有利で
            近くにいれば 1 を返し、敵のチャージ攻撃・武器切り替え攻撃の出始めに「武器切り替えで反撃できる猶予(スロー)」を作る。
@@ -8564,7 +10091,7 @@ static void setup_features(void)
             f = add_feature("画面外の進軍の速さ", cfg.omSpeed[0] != 1.0 || cfg.omSpeed[1] != 1.0 || cfg.omDefend[0] != 1.0 || cfg.omDefend[1] != 1.0);
             add_site(f, "+7544FE", 0x7544FE, 8, e_om, hk_offMove, &R_offMove);
         }
-        f = add_feature("敵の兵長・兵の与えるダメージ(当たりの処理)", ea);
+        f = add_feature("敵の兵長・兵の与えるダメージ(当たりの処理)", ea || stOn);   /* (434) ステップの当たりを無くすのにも使う */
         add_site(f, "+688420", 0x688420, 5, e_hit, hk_hit, &R_hit);
         f = add_feature("HPの倍率(受けるダメージを減らす)", cfg.hpDmgCount > 0 || (cfg.abEnable && cfg.abDmgScale != 1.0) || ea);
     }
@@ -8907,7 +10434,6 @@ static void apply_strat_table(void)
  *  ユーザーが CE で確かめた場所(2026-11-06)。0 以外の値が入っていて、設定の値と違えば設定の値にする(0.5 秒ごと)。
  * ================================================================ */
 static DWORD g_gaugeOrig, g_gaugeSetCount;
-static int g_lastDiff = -100;
 static void log_difficulty(void)
 {
     DWORD p;
@@ -9121,6 +10647,7 @@ void __cdecl cam_lock(DWORD ctl)
    +353FD7 call +342D70(縦の入力)の戻り値に、相手の方へ向く分を足す → ゲーム自身がスティックと同じように回す(当たり・なめらかさはゲームのまま)。
    向き(+ が どちらへ回るか)は分からないので、足した分と 次のフレームの角度の変わり方を比べて 10 回で決める。
    LockCamera = 1 横と縦 / 2 縦だけ(相手が上に飛んだら見上げる)。右スティックを倒している間は足さない */
+DWORD lcYv[2]; float lcYs = -1.0f;   /* (426) y の向き(-1 = 下向き。決まるまでは (425) からの見込みの -1) */
 DWORD lcIn[6], lcAg[2][2], lcAirCnt[3]; float lcSgn[2] = {0, 0}; static float lcGy; static DWORD lcGyT, lcAirT, lcGyTgt; static float lcCorr[2], lcPrevD[2], lcPrevA[2]; static int lcLearn[2]; static float lcPitchD; static DWORD lcFrameT;
 static int rg_isAtk(DWORD tb, DWORD now);
 float __cdecl lc_in(int axis, float stick, DWORD ctl)
@@ -9132,7 +10659,7 @@ float __cdecl lc_in(int axis, float stick, DWORD ctl)
     if (axis == 1) { float r = lcPitchD; lcPitchD = 0; return (stick > 0.002f || stick < -0.002f) ? 0 : r; }
     if (stick > 0.002f || stick < -0.002f) { lcIn[1]++; lcPrevD[0] = lcPrevD[1] = 0; return 0; }   /* 自分で回している */
     cam = *(volatile DWORD *)(ctl + 4);
-    if (cam < 0x10000 || IsBadReadPtr((void *)cam, 0x20)) return 0;
+    if (cam < 0x10000 || IsBadReadPtr((void *)cam, 0x2A0)) return 0;
     pt = rd_fast(g_base + A(0x9C39E4));
     if (!pt) return 0;
     tidx = rd_fast(pt + 0x11C); p1 = rd_fast(pt + 0x110);
@@ -9153,6 +10680,16 @@ float __cdecl lc_in(int axis, float stick, DWORD ctl)
     py = *(volatile float *)(pu + 0x38);
     tx = *(volatile float *)(tu + 0x34); ty = *(volatile float *)(tu + 0x38); tz = *(volatile float *)(tu + 0x3C);
     if (!(Lx == Lx && Ex == Ex && tx == tx)) return 0;
+    {   /* (426) 高さの向き: ゲームの縦の向き [カメラの物 +0x298] は − = 見下ろす((425) で確かめた)。目と注目点の y の差の角度と同じ符号なら y は下向き。
+           見比べて決め(30 回)、高さ(y)を すべて「上が +」に直してから計算する。(285) までは y が上向きと決めていたので 見上げ・打ち上げの判断が逆だった */
+        float p298 = *(volatile float *)(cam + 0x298), gg;
+        float hh = sqrtf((Ex - Lx) * (Ex - Lx) + (Ez - Lz) * (Ez - Lz));
+        gg = atan2f(Ey - Ly, hh);
+        if ((p298 > 0.05f || p298 < -0.05f) && (gg > 0.05f || gg < -0.05f)) { if ((p298 > 0) == (gg > 0)) lcYv[0]++; else lcYv[1]++; }
+        if (lcYv[0] + lcYv[1] >= 30) lcYs = lcYv[0] > lcYv[1] ? -1.0f : 1.0f;
+        if (lcYv[0] + lcYv[1] >= 200) { lcYv[0] /= 2; lcYv[1] /= 2; }
+        Ly *= lcYs; Ey *= lcYs; py *= lcYs; ty *= lcYs;
+    }
     vx = Ex - Lx; vy = Ey - Ly; vz = Ez - Lz;
     hl = sqrtf(vx * vx + vz * vz); dist = sqrtf(hl * hl + vy * vy);
     if (dist < 50.0f || dist > 5000.0f) { lcDbg[0]++; return 0; }
@@ -9534,7 +11071,23 @@ DWORD fsReq[150], fsCnt;   /* (388) 1 回だけ向ける頼み */
    先頭に写しの行を足した 新しい表に差し替える(同じ並びは 作った表を使い回す)。写しの行は mod の物なので 定風珠が無い時・時間前は 条件 16 を偽にする */
 static DWORD ukAddPatch, ukAddUse, ukAddBlk;
 static BYTE *ukRowCopy; static int ukRowHave;
-static struct { DWORD arr, st, n, mine; } ukArr[64]; static int ukArrN;
+
+/* (492) 行の並びの写しの見分け: (並び, 始め, 数) が同じでも 中身(行の番地と 行の 32 バイト)が違えば別物
+   (長く遊ぶと 別の武器の動作のデータが同じ番地に読み込まれ、古い写しを使って 動作がおかしくなっていた) */
+static DWORD g_hh, arrRebuild;
+static DWORD arr_hash(DWORD arr, DWORD st, DWORD n)
+{
+    DWORD h = 2166136261u, k, q;
+    if (!arr || n > 400 || IsBadReadPtr((void *)(arr + st * 4), n * 4)) return 0;
+    for (k = 0; k < n; k++) {
+        DWORD r = *(volatile DWORD *)(arr + (st + k) * 4);
+        h = (h ^ r) * 16777619u;
+        if (r >= 0x10000 && !IsBadReadPtr((void *)r, 32)) for (q = 0; q < 32; q += 4) h = (h ^ *(volatile DWORD *)(r + q)) * 16777619u;
+    }
+    return h ? h : 1;
+}
+static void *arr_alloc(DWORD bytes) { return HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, bytes); }
+static struct { DWORD arr, st, n, mine, h; } ukArr[64]; static int ukArrN;
 static DWORD ukCurAct = 0xFFFFFFFF, ukCurT;
 static int uk_hasPearl(DWORD f)
 {
@@ -9569,15 +11122,17 @@ static void uk_addStep(DWORD obj, DWORD f, DWORD id, DWORD row)
     arr = rd_fast(a40 + 0x38); st = *(volatile WORD *)(a40 + 0x3C); n = *(volatile WORD *)(a40 + 0x3E);
     for (j = 0; j < ukArrN; j++) if (ukArr[j].mine == arr) return;   /* もう差し替えてある */
     if (!arr || n > 200) return;
-    for (j = 0; j < ukArrN; j++) if (ukArr[j].arr == arr && ukArr[j].st == st && ukArr[j].n == n) break;
+    g_hh = arr_hash(arr, st, n);
+    for (j = 0; j < ukArrN; j++) if (ukArr[j].arr == arr && ukArr[j].st == st && ukArr[j].n == n && ukArr[j].h == g_hh) break;
     if (j >= ukArrN) {
         DWORD *na;
-        if (ukArrN >= 64 || IsBadReadPtr((void *)(arr + st * 4), n * 4)) return;
-        na = (DWORD *)VirtualAlloc(NULL, (n + 1) * 4, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (ukArrN >= 64) { ukArrN = 0; j = 0; arrRebuild++; }
+        if (IsBadReadPtr((void *)(arr + st * 4), n * 4)) return;
+        na = (DWORD *)arr_alloc((n + 1) * 4);
         if (!na) return;
         na[0] = (DWORD)ukRowCopy;
         memcpy(na + 1, (void *)(arr + st * 4), n * 4);
-        ukArr[ukArrN].arr = arr; ukArr[ukArrN].st = st; ukArr[ukArrN].n = n; ukArr[ukArrN].mine = (DWORD)na; ukArrN++;
+        ukArr[ukArrN].arr = arr; ukArr[ukArrN].st = st; ukArr[ukArrN].n = n; ukArr[ukArrN].mine = (DWORD)na; ukArr[ukArrN].h = g_hh; ukArrN++;
         mod_log("[定風珠] (388) 動作 %lu の行の並び(%lu 個)に 受身の行を足しました", act, n);
     }
     *(volatile DWORD *)(a40 + 0x38) = ukArr[j].mine; *(volatile WORD *)(a40 + 0x3C) = 0; *(volatile WORD *)(a40 + 0x3E) = (WORD)(n + 1);
@@ -9621,6 +11176,7 @@ static void uk_airProbe(DWORD obj, DWORD o40, DWORD s0, DWORD s1, DWORD id, DWOR
     }
 }
 static BYTE rf_kind[150];
+static DWORD tpFaceT[150]; static float tpFaceD[150];   /* (504) mod が向けた時刻・角度 */
 static void face_target(DWORD obj, DWORD o8, DWORD f)
 {
     DWORD o40 = rd_fast(obj + 0x40), act = o40 ? rd_fast(o40) : 0xFFFFFFFF;
@@ -9675,7 +11231,7 @@ static void face_target(DWORD obj, DWORD o8, DWORD f)
         if (ukFace && !uk && (rd_fast(u + 0x88) & 0xFF) == 3) { uk = 1; uk_mark(selfObj, now); }   /* (208) AI の行動 3 = 空中の受身(向きは乱数で決まる) */
         if (uk) {   /* (213) AI のスティックも相手の方へ(受身の後の攻撃の向き)。ガードで動いている間は除く */
             DWORD ui = (u - units) / 0xE8;
-            if (ui < 150 && (!fd_until[ui] || (int)(fd_until[ui] - now) < 0 || fd_off[ui] == 0.0f)) { fd_off[ui] = 0.0f; fd_until[ui] = now + 150; ukStickCnt++; }
+            if (ui < 150 && (!fd_until[ui] || (int)(fd_until[ui] - now) < 0 || fd_off[ui] == 0.0f)) { fd_off[ui] = 0.0f; fd_until[ui] = now + 150; ukStickCnt++; fd_src[ui] = 4; }
         }
         {   DWORD ui0 = (u - units) / 0xE8;   /* (388) 1 回だけ向ける頼み: ここで消す(向けなくても 次の頼みまで待つ) */
             if (ui0 < 150 && fsReq[ui0]) { fsReq[ui0] = 0; snap = 1; fsCnt++; }
@@ -9713,6 +11269,7 @@ static void face_target(DWORD obj, DWORD o8, DWORD f)
     if (d > -0.002f && d < 0.002f) return;
     *(volatile float *)(actor + 0x44) = wrap_pi(yaw + d);
     ((TurnFn)rd_fast(vt + 0x80))(actor, d);
+    if (!(f & 3) && u) { DWORD uq = (u - units) / 0xE8; if (uq < 150) { tpFaceT[uq] = now; tpFaceD[uq] = d; } }   /* (504) */
     faceCnt[(f & 3) ? 0 : 1]++;
     if (uk) ukFaceCnt++;
 }
@@ -9894,6 +11451,613 @@ static int raidList, raidSlot, raidScen = 0x6C, raidTxtN;
 static int raidTimeMin = 60, raidTimeLog;
 static int raidSwap, raidBaseV[70][3]; static DWORD raidBasePer[70], raidModels[64]; static int raidModelN;
 static int raidCount = 30, raidPool[3] = {1, 1, 1}, raidWinMode = 1, raidSpawned, raidRecyc; static float raidRefK[3]; static BYTE raidUsedRec[0x837];
+static BYTE raidItem[6], raidItemOrig[6]; static int raidItemN, raidItemSaved; static DWORD raidItemMenu;
+static DWORD riBackCnt, ieCnt; static void raid_itemsPre(DWORD pi);
+static void raid_items(const char *when, int battle)
+{
+    DWORD pi = rdw(g_base + A(0x9DAE84)), m, pt; int k;
+    if (!raidItemN || !pi) return;
+    m = pi + 0x253C;
+    if (!IsBadWritePtr((void *)m, 6)) {
+        if (!raidItemSaved) { memcpy(raidItemOrig, (void *)m, 6); raidItemSaved = 1; raidItemMenu = m; raid_itemsPre(pi); }
+        for (k = 0; k < raidItemN; k++) *(volatile BYTE *)(m + k) = raidItem[k];
+    }
+    if (battle && (pt = rdw(g_base + A(0x9C39E4))) && !IsBadWritePtr((void *)(pt + 0x264), 24))
+        for (k = 0; k < raidItemN; k++) *(volatile DWORD *)(pt + 0x264 + k * 4) = raidItem[k];
+    mod_log("[勝ち抜き] (391) %s: 装備アイテムを固定(元 %02X %02X %02X %02X %02X %02X)", when, raidItemOrig[0], raidItemOrig[1], raidItemOrig[2], raidItemOrig[3], raidItemOrig[4], raidItemOrig[5]);
+}
+static void raid_itemsRestore(void)
+{
+    if (!raidItemSaved) return;
+    if (raidItemMenu && raidItemMenu == rdw(g_base + A(0x9DAE84)) + 0x253C && !IsBadWritePtr((void *)raidItemMenu, 6)) { memcpy((void *)raidItemMenu, raidItemOrig, 6); mod_log("[勝ち抜き] (391) 装備アイテムを元に戻しました"); }
+    raidItemSaved = 0;
+}
+extern void ov_toastTextMs(const WCHAR *t, int ms);
+static void toast_utf8(const char *u, int ms) { WCHAR w[128]; if (MultiByteToWideChar(CP_UTF8, 0, u, -1, w, 128) <= 0) return; w[127] = 0; ov_toastTextMs(w, ms); }
+/* (393) [ItemEquip] フリーモードの準備画面(場面 4)。[9DAE84]+0x2298 = 武将の番号 が入ってから 少し後に ゲームが +0x253C(6 バイト)へ
+   その武将の前の装備を入れる(0.3〜1 秒後、392 はその前に見て 何もしていなかった)。入った時から 5 秒の間 見張り、
+   書くと決めた時は ゲームが入れ直しても書き直す。Mode 1 = 武将が前回と変わった時(5 秒たって空なら それも)、2 = 毎回。
+   勝ち抜きの後: 武将ごとに 勝ち抜き以外で最後に見た装備を覚えておき、勝ち抜きをした武将の次のフリーの準備画面で 勝ち抜きの装備が入ったら それに戻す */
+#define IE_MEMO 64
+static struct { short pid; BYTE it[6]; BYTE raid; } ieMemo[IE_MEMO]; static int ieMemoN; static DWORD ieDiag;
+static int ie_memo(int pid, int add)
+{
+    int i;
+    for (i = 0; i < ieMemoN; i++) if (ieMemo[i].pid == pid) return i;
+    if (!add) return -1;
+    if (ieMemoN < IE_MEMO) i = ieMemoN++; else { memmove(ieMemo, ieMemo + 1, sizeof(ieMemo[0]) * (IE_MEMO - 1)); i = IE_MEMO - 1; }
+    ieMemo[i].pid = (short)pid; memset(ieMemo[i].it, 0xFF, 6); ieMemo[i].raid = 0;
+    return i;
+}
+static void raid_itemsPre(DWORD pi) { (void)pi; }   /* (399) 勝ち抜きの前の装備に戻す機能は やめた(ユーザーの希望) */
+/* (397) [Debug] ItemScan: 装備の欄に ゲームが入れた装備(この mod が書いた物でない)を プロセスの読み書きできる所から探し、場所を mod_log に(20 回まで)。
+   フリーモードの武将ごとの装備を ゲームがどこに持っているかを探す */
+static DWORD ieScanN;
+#define ieScan ieScanCfg
+static void ie_scan(const BYTE *it, DWORD pi)
+{
+    MEMORY_BASIC_INFORMATION mb; BYTE *a = (BYTE *)0x10000; int hit = 0; char buf[900]; int o = 0;
+    DWORD recs = rdw(g_base + A(0x9C3B8C)), ptab = rdw(g_base + A(0x9C3BDC)), cq = rdw(g_base + A(0x9DAE78));
+    if (!ieScan || ieScanN >= 20) return;
+    {   int k, nf = 0; for (k = 0; k < 6; k++) if (it[k] != 0xFF) nf++; if (nf < 3) return; }   /* (398) 付けている途中(FF が多い)は探さない */
+    ieScanN++;
+    o += snprintf(buf + o, sizeof(buf) - o, "%02X %02X %02X %02X %02X %02X:", it[0], it[1], it[2], it[3], it[4], it[5]);
+    {   /* (398) 397 は 調べている間に ゲームが手放した所を読んで落ちた(+012B7F)。ReadProcessMemory で 64KB ずつ写してから探す */
+        static BYTE *cb; HANDLE hp = GetCurrentProcess();
+        if (!cb) cb = (BYTE *)VirtualAlloc(NULL, 0x10000 + 8, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (!cb) return;
+        while ((DWORD)a < 0x7FFE0000 && VirtualQuery(a, &mb, sizeof(mb)) == sizeof(mb)) {
+            BYTE *b = (BYTE *)mb.BaseAddress, *e = b + mb.RegionSize, *c;
+            if (mb.State == MEM_COMMIT && (mb.Protect & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE)) && !(mb.Protect & PAGE_GUARD) && mb.RegionSize < 0x20000000 && (b < cb || b > cb + 0x10000))
+                for (c = b; c < e && hit < 24; c += 0x10000) {
+                    SIZE_T n = (SIZE_T)(e - c) > 0x10000 ? 0x10000 : (SIZE_T)(e - c), got = 0, i;
+                    if (!ReadProcessMemory(hp, c, cb, n, &got) || got < 6) continue;
+                    for (i = 0; i + 6 <= got && hit < 24; i++) {
+                        DWORD q = (DWORD)(c + i);
+                        if (cb[i] != it[0] || memcmp(cb + i, it, 6)) continue;
+                        if (q >= pi + 0x253C && q < pi + 0x2542) continue;   /* 装備の欄そのもの */
+                        hit++;
+                        if (q >= pi && q < pi + 0x10000) o += snprintf(buf + o, sizeof(buf) - o, " 情報+%lX", q - pi);
+                        else if (recs && q >= recs && q < recs + 0x837 * 0xD4) o += snprintf(buf + o, sizeof(buf) - o, " 記録%lu+%lX", (q - recs) / 0xD4, (q - recs) % 0xD4);
+                        else if (ptab && q >= ptab && q < ptab + 0x938 * 0x48) o += snprintf(buf + o, sizeof(buf) - o, " 人%lu+%lX", (q - ptab) / 0x48, (q - ptab) % 0x48);
+                        else if (cq && q >= cq && q < cq + 0x10000) o += snprintf(buf + o, sizeof(buf) - o, " 国+%lX", q - cq);
+                        else if (q >= g_base && q < g_base + g_imageSize) o += snprintf(buf + o, sizeof(buf) - o, " 本体+%lX", q - g_base);
+                        else o += snprintf(buf + o, sizeof(buf) - o, " %08lX", q);
+                        if (o > (int)sizeof(buf) - 40) break;
+                    }
+                    if (o > (int)sizeof(buf) - 40) break;
+                }
+            a = e;
+            if (o > (int)sizeof(buf) - 40 || hit >= 24) break;
+        }
+    }
+    mod_log("[装備アイテム] (397) 装備の場所の調べ %lu 回目 %s(%d か所)", ieScanN, buf, hit);
+}
+/* (399) フリーモードの準備画面(場面 4、戦闘の外)。
+   [ItemEquip] ID がある時: 武将が前回と変わった時(Mode 2 = 毎回)に その装備を書く。
+   ID が空で Carry=1 の時: 前の武将で最後に付けていた装備を 次の武将に引き継ぐ。
+   ゲームは準備画面に入ってから数秒後に その武将の前の装備を入れるので、入った時から 8 秒の間は 書いた物に戻し続ける。
+   (勝ち抜きの後に 勝ち抜きの前の装備へ戻す機能は ユーザーの希望で やめた) */
+static void ie_tick(void)
+{
+    static int prevPid = -2, lastPid = -1, win, want, wrote, haveLast; static DWORD tPid; static BYTE myW[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}, seen[6], lastAny[6];
+    DWORD pi = rdw(g_base + A(0x9DAE84)), sc = rdw(g_base + A(0xA1F580) + 0x2C), now = GetTickCount(), m;
+    BYTE cur[6], pre[6]; int pid, k, empty, src;
+    if (!(ieMode && (ieN || ieCarry)) && !ieScan) return;
+    if (!pi || IsBadReadPtr((void *)(pi + 0x2298), 2) || IsBadReadPtr((void *)(pi + 0x253C), 6)) { prevPid = -2; win = 0; return; }
+    m = pi + 0x253C;
+    pid = *(volatile short *)(pi + 0x2298);
+    if (pid < 0 || pid > 0x836) {   /* (394) フリーモードの普段の戦場では +0x2298 は -1 のまま(勝ち抜きの時だけ入る)。プレイヤーの表 [9C39E4]+0xF8(武将の記録)から */
+        DWORD pt = rdw(g_base + A(0x9C39E4)), recs = rdw(g_base + A(0x9C3B8C)), rec = (pt && !IsBadReadPtr((void *)(pt + 0xF8), 4)) ? rdw(pt + 0xF8) : 0;
+        pid = (recs && rec >= recs && (rec - recs) % 0xD4 == 0 && (rec - recs) / 0xD4 <= 0x836) ? (int)((rec - recs) / 0xD4) : -1;
+    }
+    memcpy(cur, (void *)m, 6);
+    {   static DWORD scP = 0xFFFFFFFF; static BYTE cP[6]; if (sc != scP) { if (ieDiag < 160) { ieDiag++; mod_log("[装備アイテム] (393) 場面 %lu → %lu(武将 %d)", scP, sc, pid); } scP = sc; }
+        if (sc == 4 && memcmp(cP, cur, 6)) { if (ieDiag < 160) { ieDiag++; mod_log("[装備アイテム] (394) 装備の欄 %02X %02X %02X %02X %02X %02X(武将 %d)", cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], pid); } memcpy(cP, cur, 6); } }
+    empty = 1; for (k = 0; k < 6; k++) if (cur[k] != 0xFF) empty = 0;
+    if (!empty && memcmp(cur, seen, 6)) { if (memcmp(cur, myW, 6) && !raid_armedNow()) ie_scan(cur, pi); memcpy(seen, cur, 6); }
+    if (!(ieMode && (ieN || ieCarry))) return;
+    if (sc != 4) { prevPid = pid; win = 0; return; }
+    if (pid != prevPid) {
+        if (ieDiag < 160) { ieDiag++; mod_log("[装備アイテム] (393) 準備画面の武将 %d → %d、装備 %02X %02X %02X %02X %02X %02X、勝ち抜き %d", prevPid, pid, cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], raid_armedNow()); }
+        prevPid = pid; win = 0;
+        if (pid >= 0 && pid <= 0x836) {
+            win = 1; tPid = now; wrote = 0;
+            want = ieMode == 2 || (lastPid >= 0 && pid != lastPid);
+        }
+        return;
+    }
+    if (pid < 0 || pid > 0x836) return;
+    if (raid_armedNow()) { win = 0; lastPid = pid; return; }   /* 勝ち抜きは [Raid] Items に任せる */
+    if (wx_in_battle()) {   /* (396) 戦闘中は 装備の欄が空(FF) */
+        if (win && ieDiag < 160) { ieDiag++; mod_log("[装備アイテム] (396) 戦闘が始まったので 武将 %d の見張りをやめました", pid); }
+        win = 0; return;
+    }
+    src = 0;
+    if (ieN) { for (k = 0; k < 6; k++) pre[k] = k < ieN ? ieItem[k] : 0xFF; src = 1; }
+    else if (ieCarry && haveLast) { memcpy(pre, lastAny, 6); src = 2; }
+    if (win) {
+        int done = now - tPid > 8000;
+        if (src && (want || (done && empty && src == 1)) && memcmp(cur, pre, 6)) {
+            memcpy((void *)m, pre, 6); memcpy(cur, pre, 6); memcpy(myW, pre, 6);
+            if (!wrote) { ieCnt++; mod_log("[装備アイテム] (399) フリーの準備画面: 武将 %d(前回 %d)に %s %02X %02X %02X %02X %02X %02X を装備", pid, lastPid, src == 1 ? "[ItemEquip]" : "前の武将の装備", pre[0], pre[1], pre[2], pre[3], pre[4], pre[5]); }
+            wrote++;
+        }
+        if (!done) return;
+        win = 0; lastPid = pid;
+    }
+    if (!empty && memcmp(lastAny, cur, 6)) {   /* 準備画面で付けている装備を覚える(引き継ぎ用) */
+        memcpy(lastAny, cur, 6); haveLast = 1;
+        if (ieDiag < 160) { ieDiag++; mod_log("[装備アイテム] (399) 武将 %d の装備を覚えました %02X %02X %02X %02X %02X %02X", pid, cur[0], cur[1], cur[2], cur[3], cur[4], cur[5]); }
+    }
+}
+/* (392) 争覇: 依頼戦に入る時 ゲームが 依頼では使えない秘計(大規模・設置・罠など)を プレイヤーの武将の記録([9C3B8C]+番号×0xD4)の
+   秘計 6 枠(+0x2E〜+0x33、セーブの +0x1C〜 と同じ並び、空き 0xFF)から外し、そのままになる。
+   外れた(減っただけの)変化の後 90 秒以内に戦闘が始まったら 依頼戦で外されたと見なし、戦闘が終わって 3 秒後に元の 6 枠を書き戻す。
+   減っただけでない変化(足した・入れ替えた)や 90 秒たっても戦闘が無い時は 自分で変えたと見なす */
+
+static __attribute__((unused)) int cs_subset(const BYTE *a, const BYTE *b)   /* a の秘計が 全部 b にあり、a の方が少ない */
+{
+    int i, j, na = 0, nb = 0;
+    for (i = 0; i < 6; i++) { if (b[i] != 0xFF) nb++; if (a[i] == 0xFF) continue; na++; for (j = 0; j < 6; j++) if (b[j] == a[i]) break; if (j == 6) return 0; }
+    return na < nb;
+}
+static __attribute__((unused)) void cs_names(const BYTE *a, const BYTE *b, char *out, int sz)   /* b にあって a に無い秘計の名前 */
+{
+    int i, j, n = 0; out[0] = 0;
+    for (i = 0; i < 6; i++) {
+        if (b[i] == 0xFF) continue;
+        for (j = 0; j < 6; j++) if (a[j] == b[i]) break;
+        if (j < 6) continue;
+        n += snprintf(out + n, sz > n ? sz - n : 0, "%s%s", n ? "・" : "", b[i] < 78 ? stNames[b[i]] : "?");
+        if (n >= sz) break;
+    }
+}
+/* (393) [Debug] StratagemProbe: 争覇(場面 3)で 秘計の装備の場所を探す。392 の 武将の記録 +0x2E は違った(00 00 00 00 5F 05)。
+   自分の武将の記録(0xD4)・人の表の行(0x48)・[9DAE84] の +0x4000〜+0x10000・[9DAE78] の 0x4000 を 0.3 秒ごとに比べ DW8E_StratagemProbe.txt に */
+
+/* (405) 随伴の書き換え先に 2090 火術使い / 2091 氷術使い / 2092 武闘兵 を書いた時: これらは 戦場ごとに読み込む資料(見た目・動き・術の効果)が要り、
+   普通の戦場では 落ちる(2090 / 2091)か 防具の絵が抜ける(2092)。依頼戦・イベント戦で その兵が出ている(資料が読み込まれている)時だけ 候補に入れる。
+   600 番の表(+0x30 = 人)に その人が居るかを 0.5 秒ごとに見て、書き換えの一覧(hooks.S が読む)を作り直す */
+static DWORD spPresentMask = 0xFFFFFFFF, spRebuild; static volatile LONG spBusy; static int spHas = -1, spCnt[3]; static DWORD spLogMask = 0xFFFFFFFF;
+extern DWORD ecSpCapCount[3], ecSpMemCount[3];
+static int sp_build(const DWORD *src, int n, DWORD *dst, int max, DWORD mask)
+{
+    int i, m = 0;
+    for (i = 0; i < n && m < max; i++) { DWORD v = src[i]; if (v >= 2090 && v <= 2092 && !(mask & (1u << (v - 2090)))) continue; dst[m++] = v; }
+    return m;
+}
+static DWORD sp_scan(DWORD b0)
+{
+    DWORD mask = 0, i;
+    if (!b0) return 0;
+    if (!IsBadReadPtr((void *)(b0 + 0x1B7C0), 600 * 0x268))
+        for (i = 0; i < 600; i++) { DWORD o = rdw(b0 + 0x1B7C0 + i * 0x268 + 0x30); if (o >= 2090 && o <= 2092) mask |= 1u << (o - 2090); }
+    if (!IsBadReadPtr((void *)(b0 + 0x75B80), 150 * 0x38))   /* (407) 参加者の +0x28(人の番号)も */
+        for (i = 0; i < 150; i++) { DWORD o = rdw(b0 + 0x75B80 + i * 0x38 + 0x28); if (o >= 2090 && o <= 2092) mask |= 1u << (o - 2090); }
+    return mask;
+}
+static void sp_apply(DWORD mask)
+{
+    DWORD t0[8], t1[64], t2[64];
+    int n0, n1, n2;
+    if (mask == spPresentMask) return;
+    spPresentMask = mask;
+    n0 = cfg.enemyEscortRewrite && cfg.nSquad > 0 ? sp_build(cfg.squad, cfg.nSquad, t0, 8, mask) : 0;
+    n1 = cfg.baseEscortRewrite && cfg.nBaseSquad > 0 ? sp_build(cfg.baseSquad, cfg.nBaseSquad, t1, 64, mask) : 0;
+    n2 = cfg.roamingEscortRewrite && cfg.nRoamSquad > 0 ? sp_build(cfg.roamSquad, cfg.nRoamSquad, t2, 64, mask) : 0;
+    ecRewriteListCount = 0; ecBaseRewriteListCount = 0; ecRoamRewriteListCount = 0;
+    memcpy(ecRewriteList, t0, sizeof(DWORD) * n0); memcpy(ecBaseRewriteList, t1, sizeof(DWORD) * n1); memcpy(ecRoamRewriteList, t2, sizeof(DWORD) * n2);
+    ecRewriteListCount = (DWORD)n0; ecBaseRewriteListCount = (DWORD)n1; ecRoamRewriteListCount = (DWORD)n2;
+    spCnt[0] = n0; spCnt[1] = n1; spCnt[2] = n2;
+    spRebuild++;
+}
+static int sp_has(void)
+{
+    int k;
+    if (spHas < 0) { spHas = 0; for (k = 0; k < cfg.nSquad; k++) if (cfg.squad[k] >= 2090 && cfg.squad[k] <= 2092) spHas = 1;
+        for (k = 0; k < cfg.nBaseSquad; k++) if (cfg.baseSquad[k] >= 2090 && cfg.baseSquad[k] <= 2092) spHas = 1;
+        for (k = 0; k < cfg.nRoamSquad; k++) if (cfg.roamSquad[k] >= 2090 && cfg.roamSquad[k] <= 2092) spHas = 1; }
+    return spHas;
+}
+/* (409) 兵を出す直前(hk_ecReg の入口、ゲームの側)に 600 番の表と参加者を見て 一覧を作り直す。
+   408 までは 0.5 秒ごと(戦闘中だけ)だったので、戦闘の始めに出た兵は 術使いの無い一覧で書き換えられていた */
+void __cdecl sp_sync(void)
+{
+    DWORD b0;
+    if (!sp_has()) return;
+    if (InterlockedCompareExchange(&spBusy, 1, 0) != 0) return;
+    b0 = rdw(g_base + A(0x9C39E0));
+    if (b0) sp_apply(sp_scan(b0));
+    InterlockedExchange(&spBusy, 0);
+}
+static void sp_tick(void)
+{
+    static DWORD tLast, lastCap, lastMem;
+    DWORD now = GetTickCount(), b0, i;
+    if (!sp_has() || now - tLast < 500) return;
+    tLast = now;
+    b0 = rdw(g_base + A(0x9C39E0));
+    if (b0 && wx_in_battle() && InterlockedCompareExchange(&spBusy, 1, 0) == 0) { sp_apply(sp_scan(b0)); InterlockedExchange(&spBusy, 0); }
+    else if (!(b0 && wx_in_battle()) && spPresentMask == 0xFFFFFFFF && InterlockedCompareExchange(&spBusy, 1, 0) == 0) { sp_apply(0); InterlockedExchange(&spBusy, 0); }   /* 起動直後: 術使いなしの一覧 */
+    {   /* (408) 調べ: 戦場に居る 兵の人の番号(2055〜2299)を 新しく見えた時に mod_log へ(600 番 +0x30 と 参加者 +0x28、30 行まで) */
+        static BYTE seen[245]; static DWORD lines, lastB0; int inb = b0 && wx_in_battle(); char buf[600]; int o = 0, n = 0;
+        if (!inb) { if (lastB0) memset(seen, 0, sizeof(seen)); lastB0 = 0; }
+        else if (lines < 30) {
+            lastB0 = b0;
+            if (!IsBadReadPtr((void *)(b0 + 0x1B7C0), 600 * 0x268)) for (i = 0; i < 600; i++) { DWORD v = rdw(b0 + 0x1B7C0 + i * 0x268 + 0x30); if (v >= 2055 && v < 2300 && !(seen[v - 2055] & 1)) { seen[v - 2055] |= 1; n++; o += snprintf(buf + o, sizeof(buf) - o > 0 ? sizeof(buf) - o : 0, " %lu(600)", v); } }
+            if (!IsBadReadPtr((void *)(b0 + 0x75B80), 150 * 0x38)) for (i = 0; i < 150; i++) { DWORD v = rdw(b0 + 0x75B80 + i * 0x38 + 0x28); if (v >= 2055 && v < 2300 && !(seen[v - 2055] & 2)) { seen[v - 2055] |= 2; n++; o += snprintf(buf + o, sizeof(buf) - o > 0 ? sizeof(buf) - o : 0, " %lu(参加)", v); } }
+            if (n) { lines++; mod_log("[随伴の書き換え] (408) 戦場に新しく見えた兵の人の番号:%s", buf); }
+        }
+    }
+    if (spPresentMask != spLogMask) {
+        DWORD mask = spPresentMask; spLogMask = mask;
+        mod_log("[随伴の書き換え] (409) 戦闘に出ている 術使い・武闘兵: 火術使い %s / 氷術使い %s / 武闘兵 %s → 候補 敵の武将 %d / 拠点兵長 %d / 遊撃隊長 %d 件",
+            (mask & 1) ? "有" : "無", (mask & 2) ? "有" : "無", (mask & 4) ? "有" : "無", spCnt[0], spCnt[1], spCnt[2]);
+    }
+    {   DWORD c = ecSpCapCount[0] + ecSpCapCount[1] + ecSpCapCount[2], m = ecSpMemCount[0] + ecSpMemCount[1] + ecSpMemCount[2];
+        if ((c != lastCap || m != lastMem) && !(b0 && wx_in_battle())) {   /* 戦闘が終わった後に まとめて */
+            mod_log("[随伴の書き換え] (409) 術使い・武闘兵に書き換えた数(起動から): 隊長 火 %lu / 氷 %lu / 武闘 %lu、兵 火 %lu / 氷 %lu / 武闘 %lu",
+                ecSpCapCount[0], ecSpCapCount[1], ecSpCapCount[2], ecSpMemCount[0], ecSpMemCount[1], ecSpMemCount[2]);
+            lastCap = c; lastMem = m; }
+    }
+}
+
+/* ================= (411) [FreeLevel] フリーモードの Lv の選択肢 =================
+   +79F0D0(味方)/ +79F180(敵)= 番号(窓 +0x1D24 / +0x1D20、0〜5、6 = ランダム)→ Lv−1。元は 表 0,4,9,19,54,98、6 = その 6 つから乱数。
+   画面の数字(+7DDBA1 / +7DF021 で 結果 + 1 を %d)・確定(+47C7C1 / +47C801、1 人ずつ)・覚えた番号を探す所(+37EF90)も この関数。
+   AllyLevels / EnemyLevels = 6 つの Lv(1〜99、少なければ 最後の値を繰り返す)、AllyRandom / EnemyRandom = ランダムの時(「1-99」「10,22,44」「30-60,99」。空 = 6 つから) */
+static int lvTab[2][6] = {{1, 5, 10, 20, 55, 99}, {1, 5, 10, 20, 55, 99}}, lvRnd[2][16][2], lvRndN[2], lvForce[2]; static DWORD lvForceUntil; static DWORD lvSeed, lvCnt[2][2];
+static int lv_parseList(const char *t, int (*out)[2], int max)
+{
+    int n = 0; const char *q = t;
+    while (*q && n < max) {
+        char *e; long a = strtol(q, &e, 10), b;
+        if (e == q) { q++; continue; }
+        q = e; b = a;
+        while (*q == ' ') q++;
+        if (*q == '-') { char *e2; b = strtol(q + 1, &e2, 10); if (e2 == q + 1) b = a; q = e2; }
+        if (a > b) { long x = a; a = b; b = x; }
+        if (a < 1) a = 1; if (b > 99) b = 99;
+        if (a <= b) { out[n][0] = (int)a; out[n][1] = (int)b; n++; }
+    }
+    return n;
+}
+static void lv_load(void)
+{
+    static const char *kl[2] = {"AllyLevels", "EnemyLevels"}, *kr[2] = {"AllyRandom", "EnemyRandom"}, *nm[2] = {"味方軍", "敵軍"};
+    char t[256]; int s, k, tmp[16][2], n;
+    lvOn = 0;
+    for (s = 0; s < 2; s++) {
+        GetPrivateProfileStringA("FreeLevel", kl[s], "", t, sizeof(t), g_ini);
+        n = lv_parseList(t, tmp, 6);
+        if (n > 0) {
+            for (k = 0; k < 6; k++) lvTab[s][k] = tmp[k < n ? k : n - 1][0];
+            lvOn = 1;
+            mod_log("[設定] (411) フリーモードの Lv(%s)の選択肢: %d, %d, %d, %d, %d, %d", nm[s], lvTab[s][0], lvTab[s][1], lvTab[s][2], lvTab[s][3], lvTab[s][4], lvTab[s][5]);
+        }
+        GetPrivateProfileStringA("FreeLevel", kr[s], "", t, sizeof(t), g_ini);
+        lvRndN[s] = lv_parseList(t, lvRnd[s], 16);
+        if (lvRndN[s] > 0) { lvOn = 1; mod_log("[設定] (411) フリーモードの Lv(%s)の ランダム: %s", nm[s], t); }
+    }
+    lvSeed = GetTickCount() * 2654435761u + 12345;
+}
+/* (412) 「ランダム」の文字(+7DDCF8 / +7DF178、eax = 文)に ランダムの Lv を足す。〜 は 日本語 81 60 / 中国語 A1 E3 / 英語 ~ */
+static char lvLbl[2][160]; static char lvLblSrc[2][96]; static const char *lvLblFrom[2];
+const char *__cdecl lv_label(int side, const char *orig)
+{
+    char spec[64], *o; const char *q; int n = 0;
+    if (side < 0 || side > 1) side = 0;
+    if (lvRndN[side] <= 0 || !orig || IsBadReadPtr(orig, 1)) return orig;
+    if (lvLblFrom[side] == orig && lvLbl[side][0]) return lvLbl[side];
+    for (o = spec, n = 0; n < lvRndN[side] && o < spec + 48; n++) {
+        if (n) *o++ = ',';
+        o += sprintf(o, "%d", lvRnd[side][n][0]);
+        if (lvRnd[side][n][1] != lvRnd[side][n][0]) {
+            if (g_ver == 0) { *o++ = (char)0x81; *o++ = (char)0x60; } else if (g_ver == 2) { *o++ = (char)0xA1; *o++ = (char)0xE3; } else *o++ = '~';
+            o += sprintf(o, "%d", lvRnd[side][n][1]);
+        }
+    }
+    *o = 0;
+    for (q = orig, n = 0; *q && n < 90; q++) lvLblSrc[side][n++] = *q;
+    lvLblSrc[side][n] = 0;
+    snprintf(lvLbl[side], sizeof(lvLbl[side]), "%s %s", lvLblSrc[side], spec);
+    lvLblFrom[side] = orig;
+    return lvLbl[side];
+}
+int __cdecl lv_pick(int side, int idx)
+{
+    DWORD r;
+    if (side < 0 || side > 1) side = 0;
+    if (idx < 0 || idx > 6) return 10;   /* 元と同じ */
+    if (lvForce[side] > 0 && (int)(lvForceUntil - GetTickCount()) > 0) return lvForce[side] - 1;   /* 勝ち抜き(347)の確定の直後 5 秒 */
+    if (idx < 6) return lvTab[side][idx] - 1;
+    lvSeed ^= lvSeed << 13; lvSeed ^= lvSeed >> 17; lvSeed ^= lvSeed << 5; r = lvSeed;
+    lvCnt[side][0]++;
+    if (lvRndN[side] > 0) {
+        int k = (int)(r % (DWORD)lvRndN[side]), a = lvRnd[side][k][0], b = lvRnd[side][k][1];
+        lvCnt[side][1]++;
+        return a - 1 + (int)((r >> 8) % (DWORD)(b - a + 1));
+    }
+    return lvTab[side][r % 6] - 1;
+}
+
+/* ================= (406) [Move] 移動の速さ =================
+   動きの速さ(行動の部品 +0x20、FUN_00e14400 が毎回決める)に、今の動作の番号([部品+0x40]+0)が Actions に有る時だけ 倍率を掛ける。
+   [部品+8] = 動く物(+0x10 = 参加者の番号、+0x18 & 3 = プレイヤー)、参加者 +4 = 軍(0 / 1)。自軍 = プレイヤーの軍。
+   Probe=1: プレイヤーの動作ごとに 時間・動いた距離(動く物 +0x34 / +0x3C)・印([[部品+0x40]+0x10]+4)を数え mod_status に(走る動作の番号を探す) */
+static int mvProbe; static DWORD mvFlag = 0x80000; static float mvMul[3] = {1, 1, 1}; static BYTE mvAct[4096]; static int mvActN; static DWORD mvCnt[3];
+#define MV_PN 64
+static struct { DWORD act, flags, n; double dist; } mvP[MV_PN]; static int mvPN; static DWORD mvPLastAct = 0xFFFFFFFF; static float mvPx, mvPz; static int mvPHave;
+void __cdecl mv_rate(DWORD comp, float *rate)
+{
+    DWORD a, u, p, b0, act; int side, plSide;
+    if (!comp || IsBadReadPtr((void *)comp, 0x44)) return;
+    a = *(volatile DWORD *)(comp + 0x40); u = *(volatile DWORD *)(comp + 8);
+    if (!a || !u || IsBadReadPtr((void *)a, 0x14) || IsBadReadPtr((void *)u, 0x40)) return;
+    act = *(volatile DWORD *)a;
+    if (mvProbe && (*(volatile DWORD *)(u + 0x18) & 3)) {   /* プレイヤー */
+        float x = 0, z = 0; int i;
+        DWORD fl = 0, d10 = *(volatile DWORD *)(a + 0x10), b9 = rdw(g_base + A(0x9C39C8)), pp = *(volatile DWORD *)(u + 0x10);
+        if (b9 && pp < 150) { DWORD uu = b9 + 0x237F8 + pp * 0xE8; x = *(volatile float *)(uu + 0x34); z = *(volatile float *)(uu + 0x3C); }   /* (407) 位置は 動く物の表 */
+        if (d10 && !IsBadReadPtr((void *)d10, 8)) fl = *(volatile DWORD *)(d10 + 4);
+        for (i = 0; i < mvPN; i++) if (mvP[i].act == act) break;
+        if (i == mvPN && mvPN < MV_PN) { mvP[mvPN].act = act; mvP[mvPN].flags = fl; mvP[mvPN].n = 0; mvP[mvPN].dist = 0; mvPN++; }
+        if (i < mvPN) { mvP[i].n++; if (mvPHave && act == mvPLastAct) { double dx = x - mvPx, dz = z - mvPz, d = dx * dx + dz * dz; if (d < 1e6) mvP[i].dist += sqrt(d); } }
+        mvPx = x; mvPz = z; mvPHave = 1; mvPLastAct = act;
+    }
+    if (stOn && stHoldM != 0xFFFF && (*(volatile DWORD *)(u + 0x18) & 1) && act == stHoldM && GetTickCount() - stHoldT <= (DWORD)stHoldMs) {   /* (433) ステップの間 動作を速く(動く距離も増える) */
+        float k = stSpd[stDirNow & 3]; if (k != 1.0f && *rate > 0.0f && *rate < 100.0f) { *rate *= k; stSpdCnt++; }
+    }
+    if (!mvOn) return;
+    if (mvActN) { if (act >= 4096 || !mvAct[act]) return; }
+    else {   /* (407) Actions が空: 動作の印 0x80000(歩く・走る動作に付いていた)で決める */
+        DWORD d10 = *(volatile DWORD *)(a + 0x10);
+        if (!d10 || IsBadReadPtr((void *)d10, 8) || !(*(volatile DWORD *)(d10 + 4) & mvFlag)) return;
+    }
+    if (*(volatile DWORD *)(u + 0x18) & 3) side = 0;
+    else {
+        p = *(volatile DWORD *)(u + 0x10); b0 = rdw(g_base + A(0x9C39E0));
+        if (p >= 150 || !b0) return;
+        {   DWORD pt = rdw(g_base + A(0x9C39E4)), pp = pt ? rdw(pt + 0x110) : 0xFFFF;
+            plSide = pp < 150 ? (int)rdw(b0 + 0x75B80 + pp * 0x38 + 4) : 0;
+            side = (int)rdw(b0 + 0x75B80 + p * 0x38 + 4) == plSide ? 1 : 2; }
+    }
+    if (mvMul[side] != 1.0f && *rate > 0.0f && *rate < 100.0f) { *rate *= mvMul[side]; mvCnt[side]++; }
+}
+static void mv_load(void)
+{
+    char t[512], *q = t; int k;
+    static const char *kn[3] = {"PlayerSpeed", "AllySpeed", "EnemySpeed"};
+    for (k = 0; k < 3; k++) { char v[32]; GetPrivateProfileStringA("Move", kn[k], "1", v, sizeof(v), g_ini); mvMul[k] = (float)atof(v); if (!(mvMul[k] > 0.05f && mvMul[k] < 5.0f)) mvMul[k] = 1.0f; }
+    GetPrivateProfileStringA("Move", "Actions", "", t, sizeof(t), g_ini);
+    memset(mvAct, 0, sizeof(mvAct)); mvActN = 0;
+    while (*q) { char *e; long v = strtol(q, &e, 10); if (e == q) { q++; continue; } q = e; if (v >= 0 && v < 4096) { mvAct[v] = 1; mvActN++; } }
+    mvProbe = GetPrivateProfileIntA("Move", "Probe", 0, g_ini) != 0;
+    {   char v[32]; GetPrivateProfileStringA("Move", "Flag", "0x80000", v, sizeof(v), g_ini); mvFlag = strtoul(v, NULL, 0); if (!mvFlag) mvFlag = 0x80000; }   /* (407) */
+    mvOn = mvMul[0] != 1.0f || mvMul[1] != 1.0f || mvMul[2] != 1.0f;
+    if (mvOn) mod_log("[設定] (407) 移動の速さ: 自分 ×%.2f / 味方 ×%.2f / 敵 ×%.2f(%s)", mvMul[0], mvMul[1], mvMul[2], mvActN ? "Actions の動作" : "印 Flag の付いた動作 = 歩く・走る");
+    if (mvProbe) { mvOn = 1; mod_log("[設定] (406) 移動の速さの調べ: プレイヤーの動作ごとの距離を mod_status [移動の速さ] に"); }
+}
+
+/* ================= (406) [PickupItem] 拾うアイテムの値 =================
+   アイテムの表 [9C3BB0](0x14 刻み): +6 = 回復の量(0 肉まん 50 / 1 肉まん2個 100 / 2 骨付き肉 200 / 3 鳥の丸焼き 400)・強化の秒数(7 斧 / 8 鎧 / 9 靴 = 30)、
+   +0xA = 雑魚が落とす時の重み(0〜9 番、1 バイト)、+0xB = もう一つの重み。-1 = そのまま */
+static int puHealHi[4] = {-1, -1, -1, -1}, puHeal[4] = {-1, -1, -1, -1}, puW[10], puW2[10], puSec[3] = {-1, -1, -1}, puOn; static DWORD puTab, puApplied;
+static void pu_load(void)
+{
+    char t[256]; int k, n;
+    for (k = 0; k < 10; k++) puW[k] = puW2[k] = -1;
+    GetPrivateProfileStringA("PickupItem", "Heal", "", t, sizeof(t), g_ini);
+    {   char *q = t; (void)n;   /* (407) 「150-300」のような範囲も(1 秒ごとに引き直す = 拾うたびに だいたい違う量) */
+        for (k = 0; k < 4; k++) { puHeal[k] = puHealHi[k] = -1; }
+        for (k = 0; k < 4 && *q; k++) { char *e; long a = strtol(q, &e, 10), b; if (e == q) break; q = e; b = a; if (*q == '-') { b = strtol(q + 1, &e, 10); q = e; } if (a >= 0 && a <= 65535) { puHeal[k] = (int)a; puHealHi[k] = (int)(b >= a && b <= 65535 ? b : a); } while (*q == ' ' || *q == ',') q++; } }
+    GetPrivateProfileStringA("PickupItem", "DropWeight", "", t, sizeof(t), g_ini);
+    { char *q = t; for (k = 0; k < 10 && *q; k++) { char *e; long v = strtol(q, &e, 10); if (e == q) break; puW[k] = v < -1 ? -1 : v > 255 ? 255 : (int)v; q = e; while (*q == ' ' || *q == ',') q++; } }
+    GetPrivateProfileStringA("PickupItem", "DropWeight2", "", t, sizeof(t), g_ini);
+    { char *q = t; for (k = 0; k < 10 && *q; k++) { char *e; long v = strtol(q, &e, 10); if (e == q) break; puW2[k] = v < -1 ? -1 : v > 255 ? 255 : (int)v; q = e; while (*q == ' ' || *q == ',') q++; } }
+    GetPrivateProfileStringA("PickupItem", "BuffSeconds", "", t, sizeof(t), g_ini);
+    n = sscanf(t, "%d ,%d ,%d", &puSec[0], &puSec[1], &puSec[2]); for (k = n < 0 ? 0 : n; k < 3; k++) puSec[k] = -1;
+    puOn = 0; for (k = 0; k < 4; k++) if (puHeal[k] >= 0) puOn = 1; for (k = 0; k < 10; k++) if (puW[k] >= 0 || puW2[k] >= 0) puOn = 1; for (k = 0; k < 3; k++) if (puSec[k] >= 0) puOn = 1;
+    if (puOn) mod_log("[設定] (406) 拾うアイテム: 回復 %d / %d / %d / %d、落とす重み %d %d %d %d %d %d %d %d %d %d、強化の秒数 %d / %d / %d(-1 = そのまま)",
+        puHeal[0], puHeal[1], puHeal[2], puHeal[3], puW[0], puW[1], puW[2], puW[3], puW[4], puW[5], puW[6], puW[7], puW[8], puW[9], puSec[0], puSec[1], puSec[2]);
+}
+static void pu_tick(void)
+{
+    static DWORD tLast; DWORD now = GetTickCount(), tab; int k, ch = 0;
+    if (!puOn || now - tLast < 1000) return;
+    tLast = now;
+    tab = rdw(g_base + A(0x9C3BB0));
+    if (!tab || IsBadWritePtr((void *)tab, 10 * 0x14)) return;
+    for (k = 0; k < 10; k++) { volatile BYTE *r = (volatile BYTE *)(tab + k * 0x14);
+        if (*(volatile DWORD *)r != (DWORD)k) return;   /* 表の形が違う */
+        if (k < 4 && puHeal[k] >= 0) { int v = puHealHi[k] > puHeal[k] ? puHeal[k] + mod_rand() % (puHealHi[k] - puHeal[k] + 1) : puHeal[k];
+            if (*(volatile WORD *)(r + 6) != (WORD)v) { *(volatile WORD *)(r + 6) = (WORD)v; if (puHealHi[k] == puHeal[k]) ch++; } }
+        if (k >= 7 && puSec[k - 7] >= 0 && *(volatile WORD *)(r + 6) != (WORD)puSec[k - 7]) { *(volatile WORD *)(r + 6) = (WORD)puSec[k - 7]; ch++; }
+        if (puW[k] >= 0 && r[0xA] != (BYTE)puW[k]) { r[0xA] = (BYTE)puW[k]; ch++; }
+        if (puW2[k] >= 0 && r[0xB] != (BYTE)puW2[k]) { r[0xB] = (BYTE)puW2[k]; ch++; } }
+    if (ch) { puApplied++; if (tab != puTab || puApplied <= 3) mod_log("[拾うアイテム] (406) アイテムの表 %08lX に %d か所 書きました", tab, ch); puTab = tab; }
+}
+
+/* ================= (406) 勝ち抜き: 回復の秘計を使わせない・撃破で回復 =================
+   秘計の記録 [9C39E0] + 0x7DE2C + TypeID×0x138、枠 +k×0x2C(6 枠): +0x1C 種類、+0x24 使えるようになる時刻(フレーム)。
+   勝ち抜きの間 NoStratagems の種類の枠は +0x24 を とても先にして 使えなくする(自分・敵とも) */
+static BYTE rnsKind[128]; static int rnsN, raidKillHeal; static DWORD rnsBlocked, rkhCnt;
+static void rns_tick(void)
+{
+    static DWORD tLast; DWORD now = GetTickCount(), b0, t, k;
+    if (!rnsN || now - tLast < 300) return;
+    tLast = now;
+    if (!raid_armedNow()) return;
+    b0 = rdw(g_base + A(0x9C39E0));
+    if (!b0 || IsBadWritePtr((void *)(b0 + 0x7DE2C), 0x2A * 0x138)) return;
+    for (t = 0; t < 0x2A; t++) for (k = 0; k < 6; k++) {
+        DWORD r = b0 + 0x7DE2C + t * 0x138 + k * 0x2C, kind = rdw(r + 0x1C);
+        if (kind < 128 && rnsKind[kind] && (int)rdw(r + 0x24) < 0x30000000) { *(volatile DWORD *)(r + 0x24) = 0x3FFFFFFF; rnsBlocked++; }
+    }
+}
+static void raid_killHeal(void)
+{
+    DWORD pt = rdw(g_base + A(0x9C39E4)), b0 = rdw(g_base + A(0x9C39E0)), p1, row;
+    if (!raidKillHeal || !pt || !b0) return;
+    p1 = rdw(pt + 0x110); if (p1 >= 150) return;
+    row = b0 + 0x75B80 + p1 * 0x38;
+    if (IsBadWritePtr((void *)row, 0x20)) return;
+    { float mx = *(volatile float *)(row + 0x1C); if (mx > 0 && mx < 1e7f && *(volatile float *)(row + 0x14) > 0) *(volatile float *)(row + 0x14) = mx; }
+    if (raidKillHeal >= 2 && !IsBadWritePtr((void *)(pt + 0x1DC), 0x10)) {   /* 無双ゲージ: +0x1DC = 今 / +0x1E0 = 最大、+0x1E4 = 本数 / +0x1E5 = 最大本数 */
+        *(volatile DWORD *)(pt + 0x1DC) = *(volatile DWORD *)(pt + 0x1E0);
+        *(volatile BYTE *)(pt + 0x1E4) = *(volatile BYTE *)(pt + 0x1E5);
+    }
+    rkhCnt++;
+}
+static DWORD csLines;
+typedef struct { const char *nm; DWORD base, len; BYTE *snap; BYTE *chg; } CsReg;
+static CsReg csReg[4] = {{"記録", 0, 0xD4}, {"人", 0, 0x48}, {"情報", 0, 0xC000}, {"国", 0, 0x4000}};
+static void cs_tick(void)
+{
+    static DWORD tLast; static int pidP = -1;
+    DWORD now = GetTickCount(), sc, pi, recs, ptab, ad[4] = {0, 0, 0, 0}, ln[4] = {0xD4, 0x48, 0xC000, 0x4000}, k, i;
+    char path[MAX_PATH]; FILE *f = NULL; int pid, r, n = 0, inb;
+    if (!csProbe || now - tLast < 300 || csLines > 8000) return;
+    tLast = now;
+    sc = rdw(g_base + A(0xA1F580) + 0x2C);
+    if (sc != 3) return;
+    pi = rdw(g_base + A(0x9DAE84)); recs = rdw(g_base + A(0x9C3B8C)); ptab = rdw(g_base + A(0x9C3BDC));
+    if (!pi || !recs || IsBadReadPtr((void *)(pi + 0x2298), 2)) return;
+    pid = *(volatile short *)(pi + 0x2298);
+    if (pid < 0 || pid > 0x836) return;
+    ad[0] = recs + pid * 0xD4;
+    if (ptab && !IsBadReadPtr((void *)ptab, 0x938 * 0x48)) for (i = 0; i < 0x938; i++) if (*(volatile WORD *)(ptab + i * 0x48 + 0x30) == (WORD)pid) { ad[1] = ptab + i * 0x48; break; }
+    ad[2] = pi + 0x4000; while (ln[2] > 0x1000 && IsBadReadPtr((void *)ad[2], ln[2])) ln[2] -= 0x1000;
+    ad[3] = rdw(g_base + A(0x9DAE78));
+    inb = wx_in_battle();
+    snprintf(path, sizeof(path), "%s\\DW8E_StratagemProbe.txt", g_dir);
+    for (r = 0; r < 4; r++) {
+        CsReg *g = &csReg[r];
+        if (!ad[r] || IsBadReadPtr((void *)ad[r], ln[r])) continue;
+        if (!g->snap) { g->snap = (BYTE *)malloc(0xC000); g->chg = (BYTE *)calloc(0xC000, 1); if (!g->snap || !g->chg) continue; }
+        if (ad[r] != g->base || ln[r] != g->len || pid != pidP) {
+            g->base = ad[r]; g->len = ln[r]; memcpy(g->snap, (void *)ad[r], ln[r]); memset(g->chg, 0, 0xC000);
+            if (r < 2) {   /* 記録・人は 全部を書いておく */
+                if (!f) f = fopen(path, "a");
+                if (f) { fprintf(f, "%lu 武将 %d の%s %08lX:", now / 1000, pid, g->nm, ad[r]); for (k = 0; k < ln[r]; k++) fprintf(f, "%s%02X", k % 16 ? " " : (k ? " | " : " "), g->snap[k]); fprintf(f, "\r\n"); csLines++; }
+            }
+            continue;
+        }
+        n = 0;
+        for (k = 0; k < ln[r]; k++) {
+            BYTE v = *(volatile BYTE *)(ad[r] + k);
+            if (v == g->snap[k]) continue;
+            if (g->chg[k] < 255) g->chg[k]++;
+            if (g->chg[k] <= 10) {
+                if (!f) f = fopen(path, "a");
+                if (f) { if (!n) fprintf(f, "%lu %s 武将 %d %s:", now / 1000, inb ? "戦闘中" : "戦闘の外", pid, g->nm); if (n < 64) fprintf(f, " +%lX:%02X>%02X", k, g->snap[k], v); n++; }
+            }
+            g->snap[k] = v;
+        }
+        if (f && n) { if (n > 64) fprintf(f, " …(%d)", n); fprintf(f, "\r\n"); csLines++; }
+    }
+    pidP = pid;
+    if (f) fclose(f);
+}
+
+/* (394) 争覇: 依頼戦で外された秘計を戻す。(393) の調べで 秘計 6 枠 = 武将の記録 +0x5C〜+0x61(空き 0xFF)。+0xBC〜+0xC1 は 0x60 後ろの写し
+   (記録の +0x18〜+0x73 と +0x78〜+0xD3 が同じ並び)。依頼を選んだ時(戦闘の外)に +0x5C が 4 つ一度に減り(21 33 20 19 73 が外れ 21 2 が残った)、
+   戦闘の準備で +0xBC も同じに。2 つ以上が一度に減ったら依頼戦で外されたと見なす。1 つだけなら 前に外された種類で、90 秒以内に戦闘が始まった時だけ。
+   戦闘が終わって 3 秒後に 両方の 6 枠を元に書き戻す */
+static BYTE crForbid[256] = {0}; static DWORD crStrip, crRestore, crChg; static int crInbLog;
+static int cr_removed(const BYTE *now6, const BYTE *was, BYTE *out)   /* was にあって now6 に無い物の数。now6 に was に無い物があれば -1 */
+{
+    int i, j, n = 0;
+    for (i = 0; i < 6; i++) { if (now6[i] == 0xFF) continue; for (j = 0; j < 6; j++) if (was[j] == now6[i]) break; if (j == 6) return -1; }
+    for (i = 0; i < 6; i++) { if (was[i] == 0xFF) continue; for (j = 0; j < 6; j++) if (now6[j] == was[i]) break; if (j == 6) out[n++] = was[i]; }
+    return n;
+}
+/* (400) 秘計の名前は ゲームの文(組 0 の 20878 + 種類、[Text] の書き換えも通る)から。stNames は ini の一覧用の呼び名で ゲームの名前と違った */
+static void cr_names(const BYTE *ids, int n, char *out, int sz)
+{
+    DWORD obj = g_base + A(0x9D0D30), fn = g_base + A(0x59C980), miss = g_base + A(0x846292);
+    int i, o = 0, cp = mod_lang() == 0 ? 932 : mod_lang() == 2 ? 950 : 1252; out[0] = 0;
+    for (i = 0; i < n && o < sz; i++) {
+        char u[128]; WCHAR w[64]; const char *t = NULL;
+        u[0] = 0;
+        if (!IsBadReadPtr((void *)obj, 8) && rdw(obj + 4)) t = text_get(fn, obj, 0, 20878 + ids[i]);
+        if (t && (DWORD)t != miss && !IsBadReadPtr(t, 1) && *t) {
+            int wl = MultiByteToWideChar(cp, 0, t, -1, w, 63); w[63] = 0;
+            if (wl > 0) WideCharToMultiByte(CP_UTF8, 0, w, -1, u, sizeof(u), NULL, NULL);
+        }
+        if (!u[0]) snprintf(u, sizeof(u), "%s", ids[i] < 78 ? stNames[ids[i]] : "?");
+        o += snprintf(out + o, sz - o, "%s%s", i ? (mod_lang() == 0 ? "・" : ", ") : "", u);
+    }
+}
+static void cr_tick(void)
+{
+    static int pidP = -1, pend, conf, wasIn; static BYTE good[6], last[6], rm[6]; static int rmN; static DWORD tChg, tLast, tOut;
+    DWORD now = GetTickCount(), recs, pi, sc, rec;
+    BYTE cur[6], r6[6]; int pid, inb, k, n; char nm[200], msg[300];
+    if (!csOn || now - tLast < 300) return;
+    tLast = now;
+    if (!crForbid[0x21]) { crForbid[0x21] = crForbid[0x14] = crForbid[0x13] = crForbid[0x49] = 1; }   /* (393) で外された種類 */
+    recs = rdw(g_base + A(0x9C3B8C)); pi = rdw(g_base + A(0x9DAE84)); sc = rdw(g_base + A(0xA1F580) + 0x2C);
+    if (sc != 3 || !recs || !pi || IsBadReadPtr((void *)(pi + 0x2298), 2)) { pidP = -1; pend = conf = 0; return; }
+    pid = *(volatile short *)(pi + 0x2298);
+    if (pid < 0 || pid > 0x836) return;
+    rec = recs + pid * 0xD4;
+    if (IsBadWritePtr((void *)(rec + 0x5C), 0x66)) return;
+    memcpy(cur, (void *)(rec + 0x5C), 6);
+    inb = wx_in_battle();
+    if (inb != wasIn && crInbLog < 40) { crInbLog++; mod_log("[秘計の復元] (394) 戦闘 %s(秘計 %02X %02X %02X %02X %02X %02X、待ち %d / 確か %d)", inb ? "始まり" : "終わり", cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], pend, conf); }
+    if (pid != pidP) {
+        pidP = pid; memcpy(good, cur, 6); memcpy(last, cur, 6); pend = conf = 0; wasIn = inb;
+        mod_log("[秘計の復元] (394) 争覇の武将 %d の秘計: %02X %02X %02X %02X %02X %02X", pid, cur[0], cur[1], cur[2], cur[3], cur[4], cur[5]);
+        return;
+    }
+    if (memcmp(cur, last, 6)) {
+        crChg++;
+        n = cr_removed(cur, last, r6);
+        mod_log("[秘計の復元] (394) 秘計が変わった(%s): %02X %02X %02X %02X %02X %02X → %02X %02X %02X %02X %02X %02X(減った %d)", inb ? "戦闘中" : "戦闘の外", last[0], last[1], last[2], last[3], last[4], last[5], cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], n);
+        memcpy(last, cur, 6);
+        if (!inb) {
+            if (!pend) {
+                if (n >= 2) {   /* 一度に 2 つ以上 = 依頼で外された */
+                    memcpy(rm, r6, n); rmN = n; pend = conf = 1; crStrip++;
+                    for (k = 0; k < n; k++) crForbid[r6[k]] = 1;
+                } else if (n == 1 && crForbid[r6[0]]) { memcpy(rm, r6, 1); rmN = 1; pend = 1; conf = 0; tChg = now; }
+                else memcpy(good, cur, 6);
+                if (conf) {
+                    cr_names(rm, rmN, nm, sizeof(nm));
+                    mod_log("[秘計の復元] (394) 依頼戦で外された秘計: %s", nm);
+                    if (mod_lang() == 0) snprintf(msg, sizeof(msg), csOn == 1 ? "依頼戦で使えない秘計が外されました: %s(戦闘の後に戻します)" : "依頼戦で使えない秘計が外されました: %s(戦闘の後に付け直してください)", nm);
+                    else snprintf(msg, sizeof(msg), csOn == 1 ? "Removed for this request battle: %s (restored after the battle)" : "Removed for this request battle: %s (re-equip them afterwards)", nm);
+                    toast_utf8(msg, 8000);
+                }
+            } else if (cr_removed(cur, good, r6) < 0) { memcpy(good, cur, 6); pend = conf = 0; mod_log("[秘計の復元] (394) 秘計を足したので 戻すのをやめました"); }
+        }
+    }
+    if (pend && !conf) {
+        if (inb) {
+            conf = 1; crStrip++;
+            cr_names(rm, rmN, nm, sizeof(nm));
+            mod_log("[秘計の復元] (394) 依頼戦で外された秘計(1 つ): %s", nm);
+            if (mod_lang() == 0) snprintf(msg, sizeof(msg), csOn == 1 ? "依頼戦で使えない秘計が外されました: %s(戦闘の後に戻します)" : "依頼戦で使えない秘計が外されました: %s(戦闘の後に付け直してください)", nm);
+            else snprintf(msg, sizeof(msg), "Removed for this request battle: %s", nm);
+            toast_utf8(msg, 8000);
+        } else if (now - tChg > 90000) { memcpy(good, cur, 6); pend = 0; mod_log("[秘計の復元] (394) 90 秒 戦闘が無いので 自分で外したと見なしました"); }
+    }
+    if (inb) tOut = 0; else if (wasIn) tOut = now;
+    wasIn = inb;
+    if (pend && conf && !inb && tOut && now - tOut > 3000) {
+        pend = conf = 0; tOut = 0;
+        if (csOn == 1 && cr_removed(cur, good, r6) > 0) {
+            cr_names(r6, cr_removed(cur, good, r6), nm, sizeof(nm));
+            memcpy((void *)(rec + 0x5C), good, 6); memcpy((void *)(rec + 0xBC), good, 6); memcpy(last, good, 6); crRestore++;
+            mod_log("[秘計の復元] (394) 戦闘の後: 秘計を元に戻しました(%s)→ %02X %02X %02X %02X %02X %02X", nm, good[0], good[1], good[2], good[3], good[4], good[5]);
+            if (mod_lang() == 0) snprintf(msg, sizeof(msg), "依頼戦で外された秘計を元に戻しました: %s", nm);
+            else snprintf(msg, sizeof(msg), "Restored stratagems: %s", nm);
+            toast_utf8(msg, 6000);
+        } else memcpy(good, cur, 6);
+    }
+}
 static int raidAllyKeep, raidEnemyN = 8, raidNoZako = 1, raidOrderOn = 1; static DWORD raidZakoBlk[4], raidOrderCnt; static char *raidWinTxt;
 static DWORD raidTxtObj[8], raidTxtId[8]; static char *raidTxt[8];
 static void raid_txtAdd(DWORD objRva, DWORD id, const char *key, const char *def)
@@ -9945,7 +12109,22 @@ static void raid_config(void)
     if (raidLv[0] < 0 || raidLv[0] > 99) raidLv[0] = 0; if (raidLv[1] < 0 || raidLv[1] > 99) raidLv[1] = 0;
     raidRankStep = GetPrivateProfileIntA("Raid", "StatRankStep", 1, g_ini); if (raidRankStep < 0 || raidRankStep > 10) raidRankStep = 1;
     raidRankDef = GetPrivateProfileIntA("Raid", "StatRankStepDefense", 1, g_ini) != 0;   /* (386) */
+    {   /* (391) [Raid] Items=種類,…(6 つまで、0〜29): 勝ち抜きでは この装備アイテムに固定(戦闘の準備で書き、戦闘の後に元へ) */
+        char t[128], *q = t;
+        GetPrivateProfileStringA("Raid", "Items", "", t, sizeof(t), g_ini);
+        raidItemN = 0;
+        while (*q && raidItemN < 6) { char *e; long v = strtol(q, &e, 10); if (e == q) { q++; continue; } q = e; if (v >= 0 && v <= 29) raidItem[raidItemN++] = (BYTE)v; }
+        if (raidItemN) mod_log("[設定] (391) 勝ち抜きの装備アイテムを %d 個に固定", raidItemN);
+    }
     raidChase = GetPrivateProfileIntA("Raid", "ChasePlayer", 1, g_ini) != 0;            /* (386) */
+    {   /* (406) [Raid] NoStratagems = 勝ち抜きの間 使わせない秘計の種類(既定 21 回復,24 養生,32 回復櫓,33 治癒櫓)、KillHeal = 敵を倒した時 1 = 体力を全回復 / 2 = 体力と無双も */
+        char t[256], *q = t;
+        GetPrivateProfileStringA("Raid", "NoStratagems", "21,24,25,32,33,40,41,50", t, sizeof(t), g_ini);   /* (406b) 回復・快癒・接収・回復櫓・回復櫓改・団結・慈愛・金城鉄壁 */
+        memset(rnsKind, 0, sizeof(rnsKind)); rnsN = 0;
+        while (*q) { char *e; long v = strtol(q, &e, 10); if (e == q) { q++; continue; } q = e; if (v >= 0 && v < 128) { rnsKind[v] = 1; rnsN++; } }
+        raidKillHeal = GetPrivateProfileIntA("Raid", "KillHeal", 0, g_ini); if (raidKillHeal < 0 || raidKillHeal > 2) raidKillHeal = 0;
+        mod_log("[設定] (406) 勝ち抜き: 使わせない秘計 %d 種類 / 撃破で回復 %d(1 = 体力、2 = 体力と無双)", rnsN, raidKillHeal);
+    }
     raidKillPts = GetPrivateProfileIntA("Raid", "KillPoints", 600, g_ini); if (raidKillPts < 0 || raidKillPts > 999999) raidKillPts = 600;
     raidClearPts = GetPrivateProfileIntA("Raid", "ClearPoints", 15000, g_ini); if (raidClearPts < 0 || raidClearPts > 999999) raidClearPts = 15000;
     GetPrivateProfileStringA("Raid", "Delay", "3", s, sizeof(s), g_ini); raidDelay = atof(s); if (!(raidDelay >= 0 && raidDelay <= 120)) raidDelay = 3;
@@ -10020,6 +12199,7 @@ void __cdecl raid_commit(DWORD st, DWORD win)
     raidArmed = 1;
     for (s = 0; s < 2; s++) {
         int k = raidLv[s] ? raid_lvIdx(raidLv[s]) : -1;
+        if (lvOn && raidLv[s] >= 1 && raidLv[s] <= 99) { lvForce[s ? 0 : 1] = raidLv[s]; lvForceUntil = GetTickCount() + 5000; if (k < 0) k = 0; }   /* (411) 選択肢を変えていても 勝ち抜きの Lv に(413: 窓 +0x1D24 は +79F0D0 = lv_pick(1)) */
         if (k >= 0 && win && !IsBadWritePtr((void *)(win + 0x1D20), 8)) *(volatile DWORD *)(win + (s ? 0x1D20 : 0x1D24)) = (DWORD)k;
     }
     mod_log("[勝ち抜き] (347) 戦場 %lu を確定: 勝ち抜きにします(Lv 味方 %d / 敵 %d、難易度は 戦闘の準備で %d に)", st, raidLv[0], raidLv[1], raidDiff);
@@ -10043,6 +12223,7 @@ static void raid_pre(void)
     int s, i, n = 0;
     if (!raidOn || !raidArmed || !bt || !recs || IsBadReadPtr((void *)bt, 0x500)) return;
     raid_setDiff("戦闘の準備");
+    raid_items("戦闘の準備", 0);   /* (391) */
     {   /* (349) 顔ぶれを 1 対 1 に: 味方は プレイヤー(+0x18 = 1)と AllyOfficers 人、敵は 前から EnemyCount 人(並び 8〜19 = 増援のページ も その数まで) */
         int kept[2] = {0, 0}, cut[2] = {0, 0};
         for (s = 0; s < 2; s++) for (i = 0; i < 20; i++) {
@@ -10191,6 +12372,7 @@ static void raid_init(DWORD b0)
     int i, n = 0;
     raidLive = 1; raidBattles++;
     raid_setDiff("戦闘の始め");
+    raid_items("戦闘の始め", 1);   /* (391) */
     raidCamp = rdw(b0 + 0x58 + 0x2E8 + 0x78);
     raidRank0 = cf ? (int)rdw(cf + 0x40) : 1; if ((DWORD)raidRank0 < rankMin) raidRank0 = (int)rankMin; if (raidRank0 < 0 || raidRank0 > 31) raidRank0 = 1;
     raidD = cf ? (int)rdw(cf + 0x30) : 4; if (raidD < 0 || raidD > 5) raidD = 4;
@@ -10314,6 +12496,7 @@ static void raid_tick(void)
     if (!in) {
         if (raidLive) { mod_log("[勝ち抜き] (347) 戦闘の終わり: 倒した %d / %d 人%s", raidKills, raidQN, raidDone ? "(クリア)" : ""); raid_reset(); }
         if (raidWasIn && raidArmed) {
+            raid_itemsRestore();   /* (391) */
             DWORD cf = rdw(g_base + A(0x9C39F4));
             if (raidSavedDiff >= 0 && cf) { *(volatile DWORD *)(cf + 0x30) = (DWORD)raidSavedDiff; mod_log("[勝ち抜き] (347) 難易度を %d に戻しました", raidSavedDiff); raidSavedDiff = -1; }
             raidArmed = 0;
@@ -10373,6 +12556,7 @@ static void raid_tick(void)
             raidSt[t] = 3; raidKills++; raidKoAt[t] = raidSec;
             mod_log("[勝ち抜き] (347) %.1f 秒: TypeID %lu を倒しました(%d / %d 人、状態 %d)", raidSec, t, raidKills, raidQN, st);
             raid_points(raidKillPts, "撃破");
+            raid_killHeal();   /* (406) */
             if (raidQ[raidCur] == t) raidCur++;
             raidNextAt = raidSec + raidDelay;
         }
@@ -10781,6 +12965,255 @@ void __cdecl ls_pick(DWORD id)   /* (363) 軍の AI が選んだ秘計(+786F9D�
     lsPickN++;
     if (lsPickN <= 60) mod_log("[大規模秘計の時間] (363) 軍の AI が秘計 %lu を選んだ(経過 %lu 秒、間隔 ゲーム %lu 秒)", id, cf ? rdw(cf + 0x44) / 60 : 0, lsGameIvOut);
 }
+/* (420) 曲の表の「戦場」の印 +6: 0 = 軍略(争覇の軍略画面など)の曲だけ、1 = 戦場の曲だけ、2 = 両方。
+   ゲームは 曲選びの一覧 +7E0F80 と ランダムの候補 +474230 で +6 を見る:
+   戦場の一覧 = +6 が 0 でない、軍略の一覧([9C39F4] の印 0x1000 が立っている時)= +6 が 0 で 決まった曲(勝利など)でない。
+   2 を両方に出すため 軍略の方の「+6 が 0」を「0 か 2」にする */
+DWORD L_bgTabNo, L_bgTabCat, L_bgStrNo, P_bgmAvail, bgTabR, P_bgPlayFn, L_bgBatAdd;
+extern int __cdecl bgm_availCall(DWORD song, DWORD save);
+static BYTE bgTabLog[2][0x352 / 8 + 1], bgStrLog[0x352 / 8 + 1];
+static DWORD bgTabCnt[2], bgStrCnt;
+static int bgm_stratEx(DWORD s)
+{
+    return (s >= 0x3B && s <= 0x3D) || s == 0x43 || (s >= 0x45 && s <= 0x4D) || (s >= 0x190 && s <= 0x193) || (s >= 0x19B && s <= 0x19D) || s == 0x258 || s == 0x268;
+}
+static int bgm_stratCtx(void)
+{
+    DWORD fo = rdw(g_base + A(0x9C39F4));
+    return fo && !IsBadReadPtr((void *)fo, 8) && (rdw(fo) & 0x1000) != 0;
+}
+/* +7E0FE5(曲選びのタブの一覧、esi = 曲、edi = 表の行、[ebp+0xC] = タブ): 0 = 出さない、1 = 出す(タブの分類を見る所へ)、2 = ゲームのまま */
+int __cdecl bgm_tab(DWORD song, BYTE *e, DWORD cat)
+{
+    int st, r;
+    if (song >= 0x352 || !e) return 2;
+    if (e[6] != 2 && e[6] != 3 && !bgmCustom[song]) return 2;
+    if (e[6] == 3) return 0;   /* (422) どこにも出さない */
+    st = bgm_stratCtx();
+    if (st) r = *(short *)(e + 4) != -1 && (e[6] == 0 || e[6] == 2) && !bgm_stratEx(song);
+    else r = e[6] != 0;
+    if (bgmCustom[song] && !(bgTabLog[st][song >> 3] & (1 << (song & 7)))) {
+        bgTabLog[st][song >> 3] |= (BYTE)(1 << (song & 7));
+        if (bgTabCnt[st]++ < 60) mod_log("[BGM] (420) 曲選びの一覧(%s): 曲 %lu(戦場の印 %d、分類 %d、タブ %ld)→ %s", st ? "軍略" : "戦場", song, e[6], (signed char)e[7], (long)cat, r ? "出す" : "出さない");
+    }
+    return r;
+}
+/* +4742C2(ランダムの候補、軍略の方 = 引数 0、esi = 曲、eax = 表の行): 0 = 入れない */
+int __cdecl bgm_strat(DWORD song, BYTE *e)
+{
+    int r;
+    if (!e) return 0;
+    r = e[6] == 0 || e[6] == 2;
+    if (song < 0x352 && bgmCustom[song] && !(bgStrLog[song >> 3] & (1 << (song & 7)))) {
+        bgStrLog[song >> 3] |= (BYTE)(1 << (song & 7));
+        if (bgStrCnt++ < 60) mod_log("[BGM] (420) 軍略の曲のランダムの候補: 曲 %lu(戦場の印 %d)→ %s", song, e[6], r ? "入れる" : "入れない");
+    }
+    return r;
+}
+static int brKeepId = 1;   /* (503) */
+/* (420) [BgmRandom] 曲=候補: その曲を鳴らす時に 候補から 1 つ選んで代わりに鳴らす(エディットモードの画面 = 604 など、画面の曲向け)。
+   候補 = 曲の番号(0〜849)・範囲(a-b)、battle(戦場の一覧に出る曲)・strategy(軍略の一覧)・all(両方)・setting(ゲームの曲選びで選んだ曲。ランダムなら戦場の一覧から。初期設定曲ならそのまま)。
+   使える曲(聞いた・解禁した)だけ。同じ曲を続けて頼まれている間は 同じ曲のまま(別の曲が鳴ったら 次は引き直す) */
+static short bmrKey[32]; static char bmrSpec[32][256];
+static DWORD brLastReq = 0xFFFFFFFF, brPick = 0xFFFFFFFF, bmrCnt;
+/* (421) NextKey = 押すと次の曲(Shift / Ctrl / Alt / Tab / Space / F1〜F12 / 0x10 などの番号、空 = 無し)、NextOnEnd = 1 で 1 曲鳴り終わったら次の曲。
+   曲の長さは RES\B00ddd.bin(KOVS = Ogg の頭 0x100 バイトを 番号で XOR)の最後のページの位置 ÷ 毎秒の数 */
+static int brKeyVk, brOnEnd, brK = -1; static DWORD brStart; static volatile DWORD brDurMs, brLenReq = 0xFFFFFFFF, brNextCnt;
+static int br_vk(const char *v)
+{
+    char w[16]; int j = 0;
+    while (*v == ' ') v++;
+    while (*v && *v != ' ' && *v != ';' && j < 15) w[j++] = (char)tolower((unsigned char)*v++);
+    w[j] = 0;
+    if (!w[0]) return 0;
+    if (w[0] == '0' && w[1] == 'x') return (int)strtol(w, NULL, 16);
+    if (isdigit((unsigned char)w[0])) return atoi(w);
+    if (!strcmp(w, "shift")) return VK_SHIFT; if (!strcmp(w, "ctrl") || !strcmp(w, "control")) return VK_CONTROL;
+    if (!strcmp(w, "alt")) return VK_MENU; if (!strcmp(w, "tab")) return VK_TAB; if (!strcmp(w, "space")) return VK_SPACE;
+    if (w[0] == 'f' && isdigit((unsigned char)w[1])) { int f = atoi(w + 1); if (f >= 1 && f <= 12) return VK_F1 + f - 1; }
+    if (!w[1] && isalnum((unsigned char)w[0])) return toupper((unsigned char)w[0]);
+    mod_log("[エラー] [BgmRandom] NextKey=%s が分かりません", w);
+    return 0;
+}
+static DWORD br_fileMs(int file, int sub)   /* 0 = 分からない */
+{
+    char path[MAX_PATH]; FILE *f; long sz; BYTE *d; DWORD ms = 0; long i, o = -1; int k = 0;
+    if (file < 0 || file > 999) return 0;
+    snprintf(path, sizeof(path), "%s\\RES\\B00%03d.bin", g_dir, file);
+    if ((f = fopen(path, "rb")) == NULL) return 0;
+    fseek(f, 0, SEEK_END); sz = ftell(f); fseek(f, 0, SEEK_SET);
+    if (sz < 0x100 || sz > 64 * 1024 * 1024 || (d = (BYTE *)malloc(sz)) == NULL) { fclose(f); return 0; }
+    if (fread(d, 1, sz, f) != (size_t)sz) { fclose(f); free(d); return 0; }
+    fclose(f);
+    if (sub < 0) sub = 0;
+    for (i = 0; i + 0x20 < sz; i++) if (d[i] == 'K' && !memcmp(d + i, "KOVS", 4)) { if (k++ == sub) { o = i; break; } i += 0x1F; }
+    if (o >= 0) {
+        DWORD len = *(DWORD *)(d + o + 4), rate = 0; long st = o + 0x20, en = st + (long)len, j; BYTE h[0x100];
+        if (en > sz) en = sz;
+        for (j = 0; j < 0x100 && st + j < en; j++) h[j] = (BYTE)(d[st + j] ^ j);
+        for (j = 0; j + 16 < 0x100; j++) if (h[j] == 1 && !memcmp(h + j + 1, "vorbis", 6)) { rate = *(DWORD *)(h + j + 12); break; }
+        for (j = en - 27; j > st + 0x100; j--) if (d[j] == 'O' && !memcmp(d + j, "OggS", 4)) {
+            LONGLONG g = *(LONGLONG *)(d + j + 6);
+            if (rate >= 8000 && rate <= 192000 && g > 0) ms = (DWORD)(g * 1000 / rate);
+            break;
+        }
+    }
+    free(d);
+    return ms;
+}
+void br_lenTick(void)   /* ab_thread から(ファイルを読むのでゲームのスレッドでは しない) */
+{
+    DWORD s = brLenReq; BYTE *e;
+    if (s > 0x351) return;
+    brLenReq = 0xFFFFFFFF;
+    {   DWORD t = rdw(g_base + A(0x9C3DA8));
+        if (!t || IsBadReadPtr((void *)(t + 0x3C + s * 8), 8)) return;
+        e = (BYTE *)(t + 0x3C + s * 8); }
+    brDurMs = br_fileMs(*(short *)e, *(short *)(e + 2));
+    if (brNextCnt < 40) mod_log("[BGM] (421) 曲 %lu(B00%03d、副 %d)の長さ %lu.%lu 秒%s", s, *(short *)e, *(short *)(e + 2), brDurMs / 1000, brDurMs % 1000 / 100, brDurMs ? "" : "(分からない → 曲の終わりでは代えない)");
+}
+static void br_load(void)
+{
+    static char buf[16384];
+    char *p; DWORD n = GetPrivateProfileSectionA("BgmRandom", buf, sizeof(buf), g_ini);
+    bmrN = 0;
+    for (p = buf; n && *p && bmrN < 32; p += strlen(p) + 1) {
+        char *e; long id;
+        if (*p == ';') continue;
+        if (!_strnicmp(p, "NextKey", 7) && (e = strchr(p, '=')) != NULL) { brKeyVk = br_vk(e + 1); continue; }   /* (421) */
+        if (!_strnicmp(p, "NextOnEnd", 9) && (e = strchr(p, '=')) != NULL) { brOnEnd = atoi(e + 1) != 0; continue; }
+        id = strtol(p, &e, 10);
+        while (*e == ' ') e++;
+        if (e == p || *e != '=' || id < 0 || id >= 0x352) { mod_log("[エラー] [BgmRandom] %s(曲=候補、曲は 0〜849)", p); continue; }
+        e++; while (*e == ' ') e++;
+        if (!*e) continue;
+        bmrKey[bmrN] = (short)id; lstrcpynA(bmrSpec[bmrN], e, sizeof(bmrSpec[0])); bmrN++;
+    }
+    brKeepId = GetPrivateProfileIntA("BgmRandom", "KeepOriginalId", 1, g_ini) != 0;   /* (503) */
+    if (bmrN) mod_log("[設定] (420) 曲のランダム(BgmRandom)%d 曲、(421) 次の曲のキー 0x%X、曲が終わったら次 %d", bmrN, brKeyVk, brOnEnd);
+}
+static BYTE *br_ent(DWORD s)
+{
+    DWORD t = rdw(g_base + A(0x9C3DA8));
+    if (!t || s >= 0x352 || IsBadReadPtr((void *)(t + 0x3C + s * 8), 8)) return NULL;
+    return (BYTE *)(t + 0x3C + s * 8);
+}
+static int br_ok(DWORD s, int kind)   /* kind 0 = 番号で書いた曲、1 = 戦場の一覧、2 = 軍略の一覧、3 = 両方 */
+{
+    BYTE *e = br_ent(s); DWORD sv;
+    if (!e || *(short *)e < 0 || *(short *)(e + 4) == -1) return 0;
+    if (kind == 1 && !(e[6] == 1 || e[6] == 2)) return 0;   /* (422) 3 = どこにも出さない は 番号で書いた時だけ */
+    if (kind == 2 && !((e[6] == 0 || e[6] == 2) && !bgm_stratEx(s))) return 0;
+    if (kind == 3 && !(e[6] == 1 || e[6] == 2 || ((e[6] == 0) && !bgm_stratEx(s)))) return 0;
+    sv = rdw(g_base + A(0x9C3BA0));
+    if (!sv || !P_bgmAvail) return 0;
+    return bgm_availCall(s, sv) != 0;
+}
+static DWORD br_pickOne(int k, DWORD orig, DWORD avoid)
+{
+    static WORD c[0x352]; static BYTE in[0x352];
+    int n = 0, i; char tmp[256], *q;
+    memset(in, 0, sizeof(in));
+    lstrcpynA(tmp, bmrSpec[k], sizeof(tmp));
+    for (q = tmp; *q; ) {
+        char *e; long a, b;
+        while (*q == ' ' || *q == ',' || *q == '|') q++;
+        if (!*q) break;
+        if (isdigit((unsigned char)*q)) {
+            a = strtol(q, &e, 10); b = a; q = e;
+            while (*q == ' ') q++;
+            if (*q == '-') { q++; b = strtol(q, &e, 10); if (e == q) b = a; q = e; }
+            if (b < a) { long t = a; a = b; b = t; }
+            for (i = (int)(a < 0 ? 0 : a); i <= b && i < 0x352; i++) if (!in[i] && br_ok((DWORD)i, 0)) { in[i] = 1; c[n++] = (WORD)i; }
+            continue;
+        }
+        {   int kind = 0; char w[16]; int j = 0;
+            while (*q && *q != ',' && *q != ' ' && *q != '|' && j < 15) w[j++] = (char)tolower((unsigned char)*q++);
+            w[j] = 0; while (*q && *q != ',' && *q != ' ' && *q != '|') q++;
+            if (!strcmp(w, "battle")) kind = 1; else if (!strcmp(w, "strategy")) kind = 2; else if (!strcmp(w, "all")) kind = 3;
+            else if (!strcmp(w, "setting")) {
+                DWORD o = rdw(g_base + A(0x9C3DA4)), v = o ? rdw(o + 0x88) : 0x352;
+                if (v <= 0x351) { if (br_ok(v, 0)) return v; }
+                else if (v == 0x353) kind = 1;
+                else return orig;
+            }
+            else { mod_log("[エラー] [BgmRandom] 曲 %d の候補 %s が分かりません(番号・範囲・battle・strategy・all・setting)", bmrKey[k], w); continue; }
+            if (kind) for (i = 0; i < 0x352; i++) if (!in[i] && br_ok((DWORD)i, kind)) { in[i] = 1; c[n++] = (WORD)i; }
+        }
+    }
+    if (!n) return orig;
+    if (n > 1 && avoid <= 0x351) {   /* (421) 今の曲は 選ばない */
+        for (i = 0; i < n; i++) if (c[i] == avoid) { c[i] = c[n - 1]; n--; break; }
+    }
+    return c[(DWORD)mod_rand() % (DWORD)n];
+}
+static void br_play(DWORD *sp)
+{
+    DWORD song = sp[2]; int k;
+    if (song > 0x351) return;
+    for (k = 0; k < bmrN; k++) if ((DWORD)bmrKey[k] == song) break;
+    if (k >= bmrN) { if (song != brPick) brLastReq = 0xFFFFFFFF; return; }
+    if (song != brLastReq || brPick > 0x351) {
+        brPick = br_pickOne(k, song, 0xFFFFFFFF); brLastReq = song;
+        brK = k; brStart = GetTickCount(); brDurMs = 0; brLenReq = brPick;
+        if (bmrCnt++ < 40) mod_log("[BGM] (420) 曲 %lu の代わりに 曲 %lu(%s)", song, brPick, bmrSpec[k]);
+    }
+    if (brPick <= 0x351 && brPick != song) sp[2] = brPick;
+}
+/* (421) 毎フレーム(ゲームのスレッド、fw_stat から): NextKey を押した / 曲が 1 回鳴り終わった → 次の曲を +32D720(表, 曲, 1, 0.5)で鳴らす */
+extern void __stdcall bgm_playCall(DWORD mgr, DWORD song, DWORD loop, float fade);
+static DWORD brIdFix;
+static void br_frame(void)
+{
+    static int prev; DWORD mgr, cur, now, nx; int down = 0, why = 0;
+    if (!bmrN || brK < 0 || brK >= bmrN) return;
+    if (brLastReq != (DWORD)bmrKey[brK] || brPick > 0x351) { brK = -1; return; }
+    mgr = rdw(g_base + A(0x9C3DA8));
+    if (!mgr || IsBadReadPtr((void *)(mgr + 0x2814), 4)) return;
+    cur = rdw(mgr + 0x2814);
+    if (brKeepId && cur == brPick && brPick != brLastReq) {   /* (503) 今の曲の番号を 元の曲(鳴らせと言われた番号)に見せる: ゲームが「今の曲(元の番号)」を止める・休ませる時(鑑賞のムービーなど)に 合うように */
+        *(volatile DWORD *)(mgr + 0x2814) = brLastReq; brIdFix++; cur = brPick; }
+    else if (brKeepId && cur == brLastReq) cur = brPick;
+    if (!brKeyVk && !brOnEnd) return;
+    if (brKeyVk) { down = (GetAsyncKeyState(brKeyVk) & 0x8000) != 0 && ab_isForeground(); }
+    now = GetTickCount();
+    if (cur == brPick) {
+        if (down && !prev) why = 1;
+        else if (brOnEnd && brDurMs && now - brStart >= brDurMs + 300) why = 2;
+    }
+    prev = down;
+    if (!why) return;
+    nx = br_pickOne(brK, (DWORD)bmrKey[brK], brPick);
+    if (nx > 0x351 || nx == brPick) { brStart = now; return; }
+    brPick = nx; brStart = now; brDurMs = 0; brLenReq = nx; brNextCnt++;
+    if (brNextCnt <= 40) mod_log("[BGM] (421) %s → 次の曲 %lu", why == 1 ? "キー" : "曲が終わった", nx);
+    bgm_playCall(mgr, nx, 1, 0.5f);
+}
+/* (421) [BgmTable] をゲームが先に読んでいた時(DLL の書き換えの場所が入る前)に 後から書き換える。1 秒ごとに 書き換えた曲が表と違うか見る */
+static DWORD bgmLateCnt;
+static void bgm_late(void)
+{
+    static DWORD t; DWORD mgr, now = GetTickCount(); int id, diff = -1;
+    if (!bgmSetN || now - t < 1000) return;
+    t = now;
+    mgr = rdw(g_base + A(0x9C3DA8));
+    if (!mgr || IsBadWritePtr((void *)(mgr + 0x3C), 0x352 * 8) || IsBadWritePtr((void *)(mgr + 0x1ACC), 0x352 * 4)) return;
+    {   int ne = 0;   /* まだ読んでいない表は飛ばす(読んだ表は 曲 0 が有り、空きの曲(+4 = -1)が 100 以上) */
+        for (id = 0; id < 0x352; id++) ne += *(short *)(mgr + 0x3C + id * 8 + 4) == -1;
+        if (*(short *)(mgr + 0x3C + 4) == -1 || ne < 100) return; }
+    for (id = 0; id < 0x352 && diff < 0; id++) {
+        BYTE *e = (BYTE *)(mgr + 0x3C + id * 8);
+        if (bgmCustom[id] == 1 && (*(short *)e != bgmSet[id][0] || *(short *)(e + 4) != bgmSet[id][1] || e[6] != (BYTE)bgmSet[id][3] || e[7] != (BYTE)bgmSet[id][2])) diff = id;
+        if (bgmCustom[id] == 2 && *(short *)(e + 4) != -1) diff = id;
+    }
+    if (diff < 0) return;
+    bgm_apply(mgr);
+    {   DWORD *ix = (DWORD *)(mgr + 0x1ACC);   /* +324C50 と同じ: 番号 → 曲 の逆引き */
+        for (id = 0; id < 0x352; id++) ix[id] = 0xFFFFFFFF;
+        for (id = 0; id < 0x352; id++) { WORD nb = *(WORD *)(mgr + 0x3C + id * 8 + 4); if (nb <= 0x351) ix[nb] = (DWORD)id; } }
+    bgmLateCnt++;
+    if (bgmLateCnt <= 10) mod_log("[BGM] (421) 曲の表が [BgmTable] と違う(曲 %d)→ 後から書き換えた(ゲームが DLL より先に表を読んでいた)", diff);
+}
 /* (363) 曲を鳴らす +32D720(stdcall: [esp+4] = 表、[esp+8] = 曲)の入口。sp = 入口の esp。
    戦場の曲の 3 つの呼び出し元(+7214DE 命令 0xAA / +721827 命令 0xA0 / +721AAA 途中から)で、曲選びが「初期設定曲」なら Bgm番号 の曲に */
 void __cdecl bgm_play(DWORD *sp)
@@ -10795,6 +13228,7 @@ void __cdecl bgm_play(DWORD *sp)
         mod_log("[曲の調べ] (363) 鳴らす 曲 %lu、呼び出し元 +%lX(+%lX +%lX +%lX)、戦場 %d、曲選び %lu", song, ret, n > 1 ? c[1] : 0, n > 2 ? c[2] : 0, n > 3 ? c[3] : 0, st, o ? rdw(o + 0x88) : 0xFFFFFFFF);
     }
     (void)k;   /* (365) 書き換えは 曲を決める所(bgm_song)で。ここで引数だけ変えても ゲームは元の曲(+0x8C)を鳴らし直していた */
+    if (bmrN) br_play(sp);   /* (420) [BgmRandom] */
 }
 /* (365) 戦場の曲を決める 3 か所(+7217C4 命令 0xA0 / +72145B 命令 0xAA / +721A3E 途中から [esi+0x340])で 曲を Bgm番号 に */
 DWORD __cdecl bgm_song(DWORD song, DWORD kind)
@@ -10960,8 +13394,12 @@ void __cdecl dmg_probe(DWORD idx, float *pd)
             DWORD m6 = rdw(base0 + 0x75B80 + aa * 0x38 + 8), at = m6 < 600 ? rdw(base0 + 0x1B7C0 + m6 * 0x268 + 0x44) : 0xFFFF;
             if (at < 256) {
                 DWORD vr = base0 + 0x75B80 + idx * 0x38, vm = rdw(vr + 8), vt = vm < 600 ? rdw(base0 + 0x1B7C0 + vm * 0x268 + 0x44) : 0xFFFF;
-                int vc = (pt && rdw(pt + 0x110) == idx) ? 0 : (rdw(vr + 0x0C) == 0 && vt < 70) ? 1 : 2;   /* 本体で TypeID < 70 = 武将、随伴・兵長・兵 = 2 */
+                DWORD vo = vm < 600 ? rdw(base0 + 0x1B7C0 + vm * 0x268 + 0x30) : 0;   /* (404) 受けた側の人の番号。野盗など(TypeID 41〜、人 2055〜)は 兵として扱う */
+                int vc = (pt && rdw(pt + 0x110) == idx) ? 0 : (rdw(vr + 0x0C) == 0 && vt < 70 && !(vo >= (DWORD)adSoldLo && vo <= (DWORD)adSoldHi)) ? 1 : 2;   /* 本体で TypeID < 70 = 武将、随伴・兵長・兵 = 2 */
+                if (vc == 2 && vt >= 41 && vt < 70 && rdw(vr + 0x0C) == 0) adBandit++;
                 if (adMul[at][vc] != 1.0f) { *pd *= adMul[at][vc]; dv = -*pd; adCnt[vc]++; }
+                if (vc && at < 64) adSeen[at][vc - 1]++;
+                if (adDiffOn && vc && at >= 1 && at <= 20 && g_lastDiff >= 0 && g_lastDiff < 6 && adDiff[g_lastDiff] != 1.0f) { *pd *= adDiff[g_lastDiff]; dv = -*pd; adDiffCnt++; }   /* (403) */
             }
         } else if (aa < 150 && aa != idx && (abOn & 0xFF) && pt && rdw(pt + 0x110) == aa && (cfg.abDmg[0] != 1.0f || cfg.abDmg[1] != 1.0f)) {   /* (386) オートバトル中のプレイヤー */
             DWORD vr = base0 + 0x75B80 + idx * 0x38, vm = rdw(vr + 8), vt = vm < 600 ? rdw(base0 + 0x1B7C0 + vm * 0x268 + 0x44) : 0xFFFF;
@@ -11021,6 +13459,19 @@ dp_done:;
 static void dp_status(FILE *f)
 {
     DWORD ptab = rdw(g_base + A(0x9C3BDC)), base0 = rdw(g_base + A(0x9C39E0)), p; int n = 0;
+    if (mvOn) {   /* (406) */
+        int i2;
+        fprintf(f, "[移動の速さ] (406) 倍率を掛けた 自分 %lu / 味方 %lu / 敵 %lu 回(走る動作 %d 個)\r\n", mvCnt[0], mvCnt[1], mvCnt[2], mvActN);
+        if (mvProbe) for (i2 = 0; i2 < mvPN; i2++) if (mvP[i2].n > 30) fprintf(f, "  [移動の調べ] 動作 %lu: %lu 回、動いた距離 %.0f(1 回あたり %.1f)、印 %08lX\r\n", mvP[i2].act, mvP[i2].n, mvP[i2].dist, mvP[i2].dist / mvP[i2].n, mvP[i2].flags);
+    }
+    if (puOn) fprintf(f, "[拾うアイテム] (406) 表 %08lX に書いた %lu 回\r\n", puTab, puApplied);
+    if (rnsN || raidKillHeal) fprintf(f, "[勝ち抜き] (406) 回復の秘計を止めた %lu 回 / 撃破で回復 %lu 回\r\n", rnsBlocked, rkhCnt);
+    if (adOn) {   /* (403) */
+        int t2, n2 = 0;
+        fprintf(f, "[ADSC] (403) 今の難易度 %d、味方の難易度の倍率を掛けた %lu 回、(404) 野盗など(人 %d〜%d)を兵として %lu 回。当てた側の TypeID ごとの回数(武将へ / 兵・兵長へ):", g_lastDiff, adDiffCnt, adSoldLo, adSoldHi, adBandit);
+        for (t2 = 0; t2 < 64; t2++) if (adSeen[t2][0] || adSeen[t2][1]) { fprintf(f, " %d:%lu/%lu", t2, adSeen[t2][0], adSeen[t2][1]); n2++; }
+        fprintf(f, "%s\r\n", n2 ? "" : " 無し");
+    }
     if (adOn) fprintf(f, "[ADSC] (366) AI が与えるダメージに倍率を掛けた回数 プレイヤーへ %lu / 武将へ %lu / 兵・兵長へ %lu / (386) オートバトル中のプレイヤー 武将へ %lu / 兵・兵長へ %lu\r\n", adCnt[0], adCnt[1], adCnt[2], abDmgCnt[0], abDmgCnt[1]);
     if (dkOn) fprintf(f, "[武将の受けるダメージ] (358) 倍率を掛けた回数 無双 %lu(×%.2f)/ 汎用 %lu(×%.2f)/ エディット %lu(×%.2f)\r\n", dkCnt[0], dkMul[0], dkCnt[1], dkMul[1], dkCnt[2], dkMul[2]);
     if (!dpProbe) return;
@@ -11040,8 +13491,170 @@ static void dp_status(FILE *f)
         n++;
     }
 }
+/* (424) カメラの上下: ゲームは毎フレーム +349240 で 縦の向き [カメラの物 +0x298]((425) − = 見下ろす、範囲 −0.96〜0.26)を 型の表 +9000E8 + 型 × 0x1C の
+   +0x10 傾きへ戻す(ずれが +0x14 = 1 度 以下なら戻さない、+0x18 = 30 フレームで寄せる、右スティックを倒している間は戻さない)。型 = 制御 +0x30(0 通常、1 ガード)。
+   PitchReturn=0: 戦場に入って 3 秒たったら +0x14 を 100(戻さない)に。
+   AirFollow=1: プレイヤーが空中で飛ばされている(体の状態 0x19、+5EF7A0)間 傾きを AirTilt・速さ AirSpeed に、降りたら 飛ばされる前の向きへ戻してから 元の値に */
+static float *cpPr[2], cpOrig[2][3], cpOrigD[2][2], cpMul = 1.0f, cpSaved; static int cpInitDone, cpState; static DWORD cpBattleT, cpAirT0, cpAirLast, cpRetT, cpAirCnt, cpLog;
+static void cp_set(float tilt0, float tilt1, float dz, float fr)
+{
+    int k;
+    for (k = 0; k < 2; k++) {
+        cpPr[k][4] = tilt0 > -9 ? (k ? tilt1 : tilt0) : cpOrig[k][0];
+        cpPr[k][5] = dz > 0 ? dz : cpOrig[k][1];
+        cpPr[k][6] = fr > 0 ? fr : cpOrig[k][2];
+        cpPr[k][0] = cpOrigD[k][0] * cpMul; cpPr[k][1] = cpOrigD[k][1] * cpMul;   /* (426) 目線・距離 */
+    }
+}
+/* (441) [Camera] PitchHold=1: 前へ走り続ける・攻撃している間に 縦の向きが水平へ寄るのを止める。右スティックの縦を倒した時・ガードでロックしている時の縦を覚え、
+   それ以外で ずれたら 目を 見る所のまわりに回して(距離はそのまま)覚えた縦へ戻す(+0x298 = atan2(目 y − 見る所 y, 水平))。型 0・1 の時だけ。無双の後 4 秒・空中の見下ろし中は しない */
+static float cpHold; static int cpHoldHave; static DWORD cpHoldCnt[3], cpHoldBattle;
+static void cp_hold(DWORD ctl, DWORD obj, float pitch, DWORD now)
+{
+    DWORD pad = rdw(g_base + A(0x9C3E04)), type = ctl ? rdw(ctl + 0x30) : 9; int ry = 127;
+    if (cpHoldBattle != cpBattleT) { cpHoldBattle = cpBattleT; cpHoldHave = 0; }
+    if (pad && !IsBadReadPtr((void *)pad, 0x10)) ry = (int)rdw(pad + 0x0C);
+    if (cpState || type > 1 || (plMusouT && now - plMusouT < 4000) || now - cpBattleT < 3000) { cpHoldHave = 0; return; }
+    if (!cpHoldHave || ry < 100 || ry > 154 || (type == 1 && lcTgt != 0xFFFFFFFF)) { cpHold = pitch; cpHoldHave = 1; cpHoldCnt[0]++; return; }   /* 自分で動かした・ロック中 = その縦を覚える */
+    if (fabs(pitch - cpHold) > cpHoldDead && !IsBadWritePtr((void *)obj, 0x2A0)) {
+        float vx = *(volatile float *)(obj + 0x14) - *(volatile float *)(obj + 0x04), vy = *(volatile float *)(obj + 0x18) - *(volatile float *)(obj + 0x08), vz = *(volatile float *)(obj + 0x1C) - *(volatile float *)(obj + 0x0C);
+        float h = sqrtf(vx * vx + vz * vz), d = sqrtf(h * h + vy * vy), hp, k;
+        if (h < 1 || d < 50 || !(d < 1e5f)) return;
+        hp = d * cosf(cpHold); k = hp / h;
+        *(volatile float *)(obj + 0x14) = *(volatile float *)(obj + 0x04) + vx * k;
+        *(volatile float *)(obj + 0x18) = *(volatile float *)(obj + 0x08) + d * sinf(cpHold);
+        *(volatile float *)(obj + 0x1C) = *(volatile float *)(obj + 0x0C) + vz * k;
+        *(volatile float *)(obj + 0x298) = cpHold;
+        cpHoldCnt[1]++;
+    } else cpHoldCnt[2]++;
+}
+static void cp_tick(void)
+{
+    DWORD now = GetTickCount(), pt, b9, p1, u, ctl, obj; int k, air = 0; float pitch;
+    if (!cpInitDone && !wx_in_battle()) return;   /* 型の表は Steam の保護が戻り [Camera] の値を書いた後(戦場に入ってから)に覚える */
+    if (!cpInitDone) {
+        DWORD old;
+        cpPr[0] = (float *)(g_base + A(0x9000E8)); cpPr[1] = (float *)(g_base + A(0x900104));
+        if (!A(0x9000E8) || !A(0x900104) || !VirtualProtect(cpPr[0], 0x38, PAGE_READWRITE, &old)) { cpReturn = 1; cpAir = 0; mod_log("[カメラ] (424) 型の表に書けない"); return; }
+        for (k = 0; k < 2; k++) { cpOrig[k][0] = cpPr[k][4]; cpOrig[k][1] = cpPr[k][5]; cpOrig[k][2] = cpPr[k][6]; cpOrigD[k][0] = cpPr[k][0]; cpOrigD[k][1] = cpPr[k][1]; }
+        cpInitDone = 1;
+        mod_log("[カメラ] (424) 型 0 傾き %.3f / 戻さない幅 %.4f / %.0f フレーム、型 1 傾き %.3f", cpOrig[0][0], cpOrig[0][1], cpOrig[0][2], cpOrig[1][0]);
+    }
+    if (!wx_in_battle()) {
+        cpMul = 1.0f;
+        if (cpBattleT || cpState) cp_set(-99, -99, 0, 0);
+        cpBattleT = 0; cpState = 0; cpAirT0 = 0; return;
+    }
+    if (!cpBattleT) cpBattleT = now;
+    ctl = camCtl; obj = ctl && !IsBadReadPtr((void *)ctl, 0x40) ? rdw(ctl + 4) : 0;
+    if (!obj || IsBadReadPtr((void *)(obj + 0x298), 4)) return;
+    pitch = *(volatile float *)(obj + 0x298);
+    if (cpPull != 1.0f) {   /* (426) 縦が DownPullStart より下(−)ほど 目線・距離を DownPullBack 倍まで。急に変わらないよう 1 フレーム 4 % ずつ寄せる */
+        float t = (cpPullSt - pitch) / (cpPullSt + 0.96f), want;
+        if (t < 0) t = 0; if (t > 1) t = 1;
+        want = 1.0f + (cpPull - 1.0f) * t;
+        cpMul += (want - cpMul) * 0.04f;
+    }
+    if (cpAir) {
+        pt = rdw(g_base + A(0x9C39E4)); b9 = rdw(g_base + A(0x9C39C8));
+        if (pt && b9 && (p1 = rdw(pt + 0x110)) < 150) {
+            u = b9 + 0x237F8 + p1 * 0xE8;
+            if (!IsBadReadPtr((void *)u, 0xE8) && rdw(u + 0x7C) < 0x2000 && L_5EF7A0 && ab_callR(L_5EF7A0, 2, rdw(u + 0x7C), 0x19)) air = 1;
+        }
+        if (air) { if (!cpAirT0) cpAirT0 = now; cpAirLast = now; }
+        else if (cpAirT0 && now - cpAirLast > 400) cpAirT0 = 0;
+        air = cpAirT0 && now - cpAirT0 >= (DWORD)cpAirDelay;
+    }
+    if (air && cpState != 1) {
+        if (cpState == 0) cpSaved = pitch;
+        cpState = 1; cpAirCnt++;
+        if (cpLog++ < 20) mod_log("[カメラ] (424) 空中 → 見下ろす(今の縦 %.3f、型 %lu、制御の印 %08lX)", pitch, rdw(ctl + 0x30), rdw(ctl + 0x38));
+    } else if (!air && cpState == 1) { cpState = 2; cpRetT = now; }
+    if (cpState == 2 && (fabs(pitch - cpSaved) < 0.03 || now - cpRetT > 2500)) cpState = 0;
+    if (cpState == 1) cp_set(cpAirTilt, cpAirTilt, 0.0175f, cpAirSpd);
+    else if (cpState == 2) cp_set(cpSaved, cpSaved, 0.0175f, cpAirSpd * 1.5f);
+    else cp_set(-99, -99, (!cpReturn && now - cpBattleT > 3000) ? 100.0f : 0, 0);
+    if (cpHoldOn) cp_hold(ctl, obj, pitch, now);   /* (441) */
+}
+static volatile DWORD esTid;   /* (459) ゲームの主のスレッド(fw_stat を呼ぶ) */
+/* (459) [Debug] EditSample=1: F10 を押すと 10 秒間、主のスレッドを 2 ミリ秒ごとに止めて 今の命令の場所(EIP)と スタックの中の戻り先を数え、
+   DW8E_EditSample_N.txt に多い順で書く(エディットの一覧を動かしている時と 動かしていない時を比べて 一覧の作り方を探す) */
+#define ES_H 8192
+static DWORD esKey[ES_H], esCntE[ES_H], esCntS[ES_H];
+static void es_add(DWORD a, int eip)
+{
+    DWORD h = (a * 2654435761u) & (ES_H - 1); int k;
+    for (k = 0; k < ES_H; k++, h = (h + 1) & (ES_H - 1)) {
+        if (esKey[h] == a) break;
+        if (!esKey[h]) { esKey[h] = a; break; }
+    }
+    if (k == ES_H) return;
+    if (eip) esCntE[h]++; else esCntS[h]++;
+}
+static DWORD WINAPI es_thread(LPVOID arg)
+{
+    int prev = 0, run = 0; (void)arg;
+    for (;;) {
+        int down = (GetAsyncKeyState(VK_F10) & 0x8000) != 0 && ab_isForeground();
+        Sleep(30);
+        if (!(down && !prev)) { prev = down; continue; }
+        prev = down;
+        if (!esTid) continue;
+        {   HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, esTid);
+            DWORD t0 = GetTickCount(), n = 0, lo = g_base + 0x1000, hi = g_base + 0x81E000; FILE *f; char path[MAX_PATH]; int i, j;
+            if (!th) continue;
+            memset(esKey, 0, sizeof(esKey)); memset(esCntE, 0, sizeof(esCntE)); memset(esCntS, 0, sizeof(esCntS));
+            mod_log("[エディットの調べ] (459) 10 秒 数え始め(%d 回目)", run + 1);
+            while (GetTickCount() - t0 < 10000) {
+                CONTEXT c; memset(&c, 0, sizeof(c)); c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+                if (SuspendThread(th) != (DWORD)-1) {
+                    if (GetThreadContext(th, &c)) {
+                        DWORD sp = c.Esp, q;
+                        if (c.Eip >= lo && c.Eip < hi) es_add(c.Eip - g_base, 1);
+                        if (!IsBadReadPtr((void *)sp, 0x600)) for (q = 0; q < 0x600; q += 4) { DWORD v = *(DWORD *)(sp + q); if (v >= lo && v < hi) es_add(v - g_base, 0); }
+                        n++;
+                    }
+                    ResumeThread(th);
+                }
+                Sleep(2);
+            }
+            CloseHandle(th);
+            run++;
+            snprintf(path, sizeof(path), "%s\\DW8E_EditSample_%d.txt", g_dir, run);
+            if ((f = fopen(path, "wb")) != NULL) {
+                fprintf(f, "# (459) %lu 回 止めた。場所\tEIP の回数\tスタックの戻り先の回数\r\n", n);
+                for (j = 0; j < 400; j++) {   /* 多い順に 400 個(スタックの回数) */
+                    int best = -1; DWORD bv = 0;
+                    for (i = 0; i < ES_H; i++) if (esKey[i] && esCntS[i] + esCntE[i] * 4 > bv) { bv = esCntS[i] + esCntE[i] * 4; best = i; }
+                    if (best < 0) break;
+                    fprintf(f, "+%06lX\t%lu\t%lu\r\n", esKey[best], esCntE[best], esCntS[best]);
+                    esCntS[best] = esCntE[best] = 0;
+                }
+                fclose(f);
+            }
+            mod_log("[エディットの調べ] (459) 数え終わり: %lu 回 → DW8E_EditSample_%d.txt", n, run);
+        }
+    }
+    return 0;
+}
 void __cdecl fw_stat(void)
 {
+    if (!esTid) esTid = GetCurrentThreadId();
+    if (mvN) mv_patchTable();   /* (443) 読み込みの表を 読む前に 書き換えておく */
+    {   static int wtDone; DWORD tt;   /* (448) 武器の種類の表 [9C3BF4](0x18 × 125)を 1 回 DW8E_WeaponTypes.txt に(技・武器の類の調べ) */
+        if (!wtDone && (tt = rdw(g_base + A(0x9C3BF4))) != 0 && !IsBadReadPtr((void *)tt, 0x18 * 125)) {
+            char path[MAX_PATH]; FILE *wf; int t, k; wtDone = 1;
+            snprintf(path, sizeof(path), "%s\\DW8E_WeaponTypes.txt", g_dir);
+            if ((wf = fopen(path, "wb")) != NULL) { fprintf(wf, "# (448) 武器の種類の表 [9C3BF4] + 種類 x 0x18\r\n");
+                for (t = 0; t < 125; t++) { fprintf(wf, "%d\t", t); for (k = 0; k < 0x18; k++) fprintf(wf, "%02X ", *(volatile BYTE *)(tt + t * 0x18 + k)); fprintf(wf, "\r\n"); }
+                fclose(wf); }
+        }
+    }
+    if (bgmSetN) bgm_late();   /* (421) */
+    if (bmrN) br_frame();      /* (421) */
+    if (!cpReturn || cpAir || cpPull != 1.0f || cpHoldOn) cp_tick();   /* (424) カメラの上下、(426) 見下ろす時に離す、(441) 縦を保つ */
+    if (epOn) { ep_tick(); ep_key(); }   /* (427) (428) */
+    if (stOn) st_frame();   /* (429) */
     if (navDumpOn) nav_dump();
     if (mePosKey || meShow) mapedit_tick();
     if (hudKey) hud_scanTick();   /* (381) */
@@ -11273,9 +13886,28 @@ static DWORD akN, akHits, akPl, akSamp[4][3], akSampN, plActNow;
 typedef struct { DWORD rec; WORD w0, h0, ws, hs; } AcEnt;
 static AcEnt acTab[2048];
 static DWORD acN, acReapply, acGround, airBody[256], airT[256];
-static void air_mark(DWORD body, DWORD now) { DWORD h = (body >> 4) & 255; airBody[h] = body; airT[h] = now; }
+static DWORD acLastAirT;
+static void air_mark(DWORD body, DWORD now) { DWORD h = (body >> 4) & 255; airBody[h] = body; airT[h] = now; acLastAirT = now; }
 static int air_recent(DWORD body, DWORD now) { DWORD h = (body >> 4) & 255; return airBody[h] == body && now - airT[h] < 700; }
+static DWORD acProbeN, acOwn, acOwnN; static int body_is_char(DWORD body);
 static WORD ac_mul(WORD v, double m) { double r = v * m + 0.5; return (WORD)(r > 65000 ? 65000 : r); }
+/* (488) 覚えた空中攻撃の記録が ゲームに読み直されて元に戻っていたら、当たる前に掛け直す(空中にいる体がある時、16 ms ごと)。
+   1 回しか当たらない攻撃(刀の着地・笛)は 当たった時に広げても間に合わなかった */
+static DWORD acSweepT, acSweepFix;
+static void ac_sweep(DWORD now)
+{
+    DWORD k;
+    if (now - acSweepT < 16) return;
+    acSweepT = now;
+    for (k = 0; k < acN; k++) {
+        DWORD P = acTab[k].rec; WORD w, h;
+        if (IsBadReadPtr((void *)(P + 0x54), 4)) continue;
+        w = *(volatile WORD *)(P + 0x54); h = *(volatile WORD *)(P + 0x56);
+        if (w == acTab[k].w0 && h == acTab[k].h0 && (w != acTab[k].ws || h != acTab[k].hs)) {
+            *(volatile WORD *)(P + 0x54) = acTab[k].ws; *(volatile WORD *)(P + 0x56) = acTab[k].hs; acSweepFix++;
+        }
+    }
+}
 static void ac_hit(DWORD P, DWORD attBody)
 {
     DWORD k, now = GetTickCount();
@@ -11288,7 +13920,28 @@ static void ac_hit(DWORD P, DWORD attBody)
         return;
     }
     if (!w && !h) return;
-    if (!attBody || !air_recent(attBody, now)) { acGround++; return; }
+    if (attBody && !air_recent(attBody, now)) {   /* (487) 攻撃した物が キャラの体でない(体の中の部品・飛び道具・衝撃波など): 体の中の部品(+0x100)か、物の中に 空中の印の体を指す値が有れば 空中の攻撃 */
+        DWORD own = 0, k;
+        if (air_recent(attBody + 0x30, now)) own = attBody + 0x30;
+        else if (now - acLastAirT < 700 && !body_is_char(attBody) && !IsBadReadPtr((void *)attBody, 0x400)) for (k = 0; k < 0x3400 && !own; k += 4) {   /* (489) 0x3400 まで(刀の着地は 別のキャラの物 0x33B0 から出る) */
+            if ((k & 0xFFF) == 0 && k && IsBadReadPtr((void *)(attBody + k), 0x1000)) break;
+            DWORD p = *(volatile DWORD *)(attBody + k);
+            if (p < 0x10000) continue;
+            if (air_recent(p, now)) own = p; else if (air_recent(p - 0x130, now)) own = p - 0x130; else if (air_recent(p - 0x100, now)) own = p - 0x100;
+            if (own && acOwnN < 40) { acOwnN++; mod_log("[空中攻撃の範囲] (487) 攻撃した物 %08lX の +%lX が 空中の体 %08lX を指す(記録 %08lX)", attBody, k, own, P); }
+        }
+        if (own) { attBody = own; acOwn++; }
+    }
+    if (!attBody || !air_recent(attBody, now)) {
+        acGround++;
+        if (plActNow >= 1235 && plActNow <= 1238 && acProbeN < 30) {   /* (484) 着地の攻撃の調べ: プレイヤーが空中チャージ中に 空中と見なさなかった当たり */
+            DWORD pt = rdw(g_base + A(0x9C39E4)), tbl = rdw(g_base + A(0x9C3A28)), units = rdw(g_base + A(0x9C39C8)), p1, body = 0;
+            if (pt && tbl && units && (p1 = rdw(pt + 0x110)) < 150) { DWORD si = rdw(units + 0x237F8 + p1 * 0xE8 + 0x7C); if (si < 0x96) body = rdw(tbl + 0xDC + si * 4); }
+            acProbeN++;
+            mod_log("[空中攻撃の範囲の調べ] (484) 動作 %lu 記録 %08lX 横 %u 縦 %u 攻撃した物 %08lX(キャラ %d)プレイヤーの体 %08lX 空中の印 %d", plActNow, P, w, h, attBody, attBody ? body_is_char(attBody) : -1, body, body ? air_recent(body, now) : -1);
+        }
+        return;
+    }
     if (acN >= 2048) return;
     acTab[acN].rec = P; acTab[acN].w0 = w; acTab[acN].h0 = h; acTab[acN].ws = ac_mul(w, acW); acTab[acN].hs = ac_mul(h, acH);
     *(volatile WORD *)(P + 0x54) = acTab[acN].ws; *(volatile WORD *)(P + 0x56) = acTab[acN].hs;
@@ -11499,7 +14152,8 @@ static void dl_tick(void)
         double m;
         float k;
         if (!pl && dlMode < 2) continue;
-        if (row >= 600 || !(*mx > 0.0f) || !(*cur > 0.0f)) { dlRow[i] = 0; continue; }
+        if (row >= 600 || !(*mx > 0.0f)) { dlRow[i] = 0; continue; }
+        if (!(*cur > 0.0f)) continue;   /* (455) 倒れている間は 覚えた倍率を消さない(前は 0 にして、生き返った時に 倍率を掛けた最大体力に もう一度掛けていた = 倒されるたびに最大体力が増えた) */
         if (!pl && (rdw(r + 0x0C) != 0 || !near_isOfficerC(base0, i))) continue;   /* 武将の本体だけ */
         army = ea_unitArmy(base0, b9 + 0x237F8 + i * 0xE8);
         if (pl && army != 0 && army != 1) army = 0;   /* (227) プレイヤーの軍が分からない時は 0(プレイヤーの軍) */
@@ -11682,13 +14336,13 @@ static int rf_step(DWORD unit, DWORD idx, DWORD *lo)
     *lo &= ~0x1000002Fu;   /* AI 自身のガード・攻撃のボタンは止める */
     if (rf_kind[idx] == 1) {   /* ジャンプ攻撃: 0〜0.12 秒 ジャンプ、0.25〜1.1 秒 □ を連打 */
         if (el > 1100) { rf_kind[idx] = 0; return 0; }
-        fd_off[idx] = 0.0f; fd_until[idx] = now + 120;
+        fd_off[idx] = 0.0f; fd_until[idx] = now + 120; fd_src[idx] = 5;
         if (el < 120) *lo |= 0x2000004u;
         else if (el >= 250 && ((el / 80) & 1)) *lo |= 0x800001u;
         return 1;
     }
     if (el > (DWORD)rfComboMs) { rf_kind[idx] = 0; return 0; }   /* コンボ: 近づいて □ を連打 */
-    if (d2 > (float)rfComboRange * (float)rfComboRange) { fd_off[idx] = 0.0f; fd_until[idx] = now + 120; }
+    if (d2 > (float)rfComboRange * (float)rfComboRange) { fd_off[idx] = 0.0f; fd_until[idx] = now + 120; fd_src[idx] = 6; }
     if (d2 <= (float)(rfComboRange * 2) * (float)(rfComboRange * 2) && ((el / 80) & 1)) *lo |= 0x800001u;
     return 1;
 }
@@ -11757,6 +14411,952 @@ static void sw_aiEnter(DWORD body, DWORD act)
 }
 
 static void mh_add(DWORD (*h)[2], DWORD v) { int k; for (k = 0; k < 48; k++) { if (h[k][1] && h[k][0] == v) { h[k][1]++; return; } if (!h[k][1]) { h[k][0] = v; h[k][1] = 1; return; } } }
+/* (427) [Debug] StepProbe=1: 1P の動作が変わった時に 前 → 今・前の動作にいた時間・パッドのボタン・やられ / 空中の印・最後に真になった行(条件 5 つ・行き先 +0x10・ほか)を mod_log に。
+   同じ 前 → 今 は 4 回まで、全部で 400 行。転身(やられ中に ×)と ガード + × の時の動きを調べる */
+static DWORD spLastAct = 0xFFFFFFFF, spLastT, spRowW[16], spLogN, spSeen[256][3]; static int spRowOk;
+static void sp_probe(DWORD obj, DWORD a40, DWORD act, DWORD mot, DWORD id, DWORD res, DWORD row)
+{
+    DWORD now = GetTickCount();
+    (void)obj;
+    if (mot == 867) {   /* (428) 行き先 867(武器の特殊技 = 転身 / 無影脚 など)の行を 動作ごとに 1 回 */
+        static DWORD seen[48][2]; static int sn; int k;
+        for (k = 0; k < sn; k++) if (seen[k][0] == act && seen[k][1] == row) break;
+        if (k >= sn && sn < 48) {
+            WORD w[32]; seen[sn][0] = act; seen[sn][1] = row; sn++;
+            for (k = 0; k < 32; k++) w[k] = *(volatile WORD *)(row + k * 2);
+            mod_log("[ステップの調べ] (428) 動作 %lu の 867 行 %08lX(条件 %lu = %lu): %u %u %u %u %u %u %u %u | %u %u %u %u %u %u %u %u | %u %u %u %u %u %u %u %u | %u %u %u %u %u %u %u %u", act, row, id, res & 0xFF,
+                    w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12], w[13], w[14], w[15], w[16], w[17], w[18], w[19], w[20], w[21], w[22], w[23], w[24], w[25], w[26], w[27], w[28], w[29], w[30], w[31]);
+        }
+    }
+    if ((res & 0xFF) && mot != act) { int k; for (k = 0; k < 16; k++) spRowW[k] = *(volatile WORD *)(row + k * 2); spRowOk = 1; }
+    if (act == spLastAct) return;
+    if (spLastAct != 0xFFFFFFFF && spLogN < 400) {
+        int k, n = 0, f = -1;
+        for (k = 0; k < 256; k++) {
+            if (spSeen[k][0] == spLastAct + 1 && spSeen[k][1] == act + 1) { f = k; break; }
+            if (!spSeen[k][0]) { spSeen[k][0] = spLastAct + 1; spSeen[k][1] = act + 1; f = k; break; }
+        }
+        if (f >= 0) n = (int)spSeen[f][2]++;
+        if (f < 0 || n < 4) {
+            DWORD q = a40 ? rd_fast(a40 + 0x10) : 0, s0 = q ? rd_fast(q) : 0, s1 = q ? rd_fast(q + 4) : 0;
+            spLogN++;
+            mod_log("[ステップの調べ] (427) 1P 動作 %ld → %lu(%lu ミリ秒、ボタン 下 %08lX 上 %08lX(%lu ミリ秒前)、やられ %d 空中 %d)行 %s: 条件 %u %u %u %u %u / 行き先 %u / 他 %u %u %u %u %u %u %u %u %u %u",
+                    (long)spLastAct, act, spLastT ? now - spLastT : 0, plPadLo, plPadHi, plPadT ? now - plPadT : 0, (s0 & 0x400) != 0, (s0 & 0x400) && (s1 & 2),
+                    !spRowOk ? "無し" : spRowW[8] == act ? "合う" : "違う",
+                    spRowW[0], spRowW[1], spRowW[2], spRowW[3], spRowW[4], spRowW[8], spRowW[5], spRowW[6], spRowW[7], spRowW[9], spRowW[10], spRowW[11], spRowW[12], spRowW[13], spRowW[14], spRowW[15]);
+        }
+    }
+    spLastAct = act; spLastT = now; spRowOk = 0;
+}
+/* (427) [Debug] EditProbe=1: エディット武将の表 [9C38A4] + (番号 − 0x352) × 0xD8(+0 bit0 = いる)と 武将の記録 [9C3B8C] + 番号 × 0xD4 の +0x13(性別)を
+   DW8E_EditProbe.txt に(5 秒ごとに見て、10 人以上いたら 1 回)。見た目の表のどこが性別か・部品の番号の並びを 男女で比べる */
+static int epDone;
+static void ep_tick(void)
+{
+    static DWORD t; DWORD now = GetTickCount(), et, rt, id; int n = 0; FILE *f; char path[MAX_PATH];
+    if (epDone || now - t < 5000) return;
+    t = now;
+    et = rdw(g_base + A(0x9C38A4)); rt = rdw(g_base + A(0x9C3B8C));
+    if (!et || !rt || IsBadReadPtr((void *)et, 850 * 0xD8) || IsBadReadPtr((void *)rt, 0x6A4 * 0xD4)) return;
+    for (id = 0x352; id < 0x6A4; id++) if (*(volatile BYTE *)(et + (id - 0x352) * 0xD8) & 1) n++;
+    if (n < 10) return;
+    snprintf(path, sizeof(path), "%s\\DW8E_EditProbe.txt", g_dir);
+    if ((f = fopen(path, "wb")) == NULL) return;
+    fprintf(f, "# (427) エディット武将 %d 人。番号\t性別(記録 +0x13)\t名前の番号(人の表)\t表 0xD8 バイト(16 進)\r\n", n);
+    for (id = 0x352; id < 0x6A4; id++) {
+        BYTE *e = (BYTE *)(et + (id - 0x352) * 0xD8); int k;
+        if (!(e[0] & 1)) continue;
+        fprintf(f, "%lu\t%d\t", id, *(volatile signed char *)(rt + id * 0xD4 + 0x13));
+        for (k = 0; k < 0xD8; k++) fprintf(f, "%02X", e[k]);
+        fprintf(f, "\r\n");
+    }
+    fclose(f);
+    epDone = 1;
+    mod_log("[エディットの調べ] (427) DW8E_EditProbe.txt に エディット武将 %d 人", n);
+}
+/* (428) F10: 1 回目 = エディット武将の表(850 × 0xD8)と 武将の記録(0x352〜0x6A3 × 0xD4)を写す、2 回目 = 比べて 変わった所を mod_log に。
+   一番多く変わった武将の エディット +0x00 / +0xD3 / 記録 +0x13 を WatchWrite=14 の見張りに(部品の一覧を 性別で絞る所を探す) */
+static BYTE *epSnapE, *epSnapR;
+static void ep_key(void)
+{
+    static int prev; int down = (GetAsyncKeyState(VK_F10) & 0x8000) != 0 && ab_isForeground();
+    DWORD et, rt, id; int k;
+    if (!(down && !prev)) { prev = down; return; }
+    prev = down;
+    et = rdw(g_base + A(0x9C38A4)); rt = rdw(g_base + A(0x9C3B8C));
+    if (!et || !rt || IsBadReadPtr((void *)et, 850 * 0xD8) || IsBadReadPtr((void *)rt, 0x6A4 * 0xD4)) { mod_log("[エディットの調べ] (428) 表が読めない"); return; }
+    if (!epSnapE) {
+        epSnapE = (BYTE *)malloc(850 * 0xD8); epSnapR = (BYTE *)malloc(850 * 0xD4);
+        if (!epSnapE || !epSnapR) return;
+        memcpy(epSnapE, (void *)et, 850 * 0xD8); memcpy(epSnapR, (void *)(rt + 0x352 * 0xD4), 850 * 0xD4);
+        mod_log("[エディットの調べ] (428) F10: 表を写しました。部品を 1 つ変えてから もう一度 F10");
+        return;
+    }
+    {   int n = 0, best = -1, bestN = 0, cnt;
+        for (id = 0; id < 850; id++) {
+            BYTE *a = epSnapE + id * 0xD8, *b = (BYTE *)(et + id * 0xD8), *c = epSnapR + id * 0xD4, *d = (BYTE *)(rt + (0x352 + id) * 0xD4);
+            cnt = 0;
+            for (k = 0; k < 0xD8; k++) if (a[k] != b[k]) { cnt++; if (n++ < 80) mod_log("[エディットの調べ] (428) 武将 %lu エディットの表 +0x%02X: %u → %u", 0x352 + id, k, a[k], b[k]); }
+            for (k = 0; k < 0xD4; k++) if (c[k] != d[k]) { cnt++; if (n++ < 80) mod_log("[エディットの調べ] (428) 武将 %lu 記録 +0x%02X: %u → %u", 0x352 + id, k, c[k], d[k]); }
+            if (cnt > bestN) { bestN = cnt; best = (int)id; }
+        }
+        mod_log("[エディットの調べ] (428) F10: 変わった所 %d 個(一番多い武将 %d)%s", n, best >= 0 ? 0x352 + best : -1, n ? "" : " ← 表は変わっていない(エディットの画面は別の写しを使っている)");
+        if (best >= 0) {
+            epAd[0] = et + best * 0xD8; epAd[1] = et + best * 0xD8 + 0xD3; epAd[2] = rt + (0x352 + best) * 0xD4 + 0x13;
+            epRec = et + best * 0xD8;   /* (457) WatchWrite=15 は この武将の表を見張る */
+            mod_log("[エディットの調べ] (428) 見張り(WatchWrite=14): %08lX / %08lX / %08lX", epAd[0], epAd[1], epAd[2]);
+        }
+        free(epSnapE); free(epSnapR); epSnapE = epSnapR = NULL;
+    }
+}
+/* (429) [Step] Enable=1(試し): L1 + × を押した時、1P の今の動作の 行の並びの先頭に mod の行(行き先 Motion、条件 6 を mod が決める)を足し、
+   その行の条件で 真を返して 動作を移す。移す時に 体の向き(体の部品 +0x44 と +0x80 の回す関数)を スティックの方向(カメラから見て)へ。
+   Motion が後ろへ動く動作(転身)なら 反対を向けてから出す。スティックの向き・体の向きの決まりは 走っている時の動きと +632840 から学ぶ */
+static BYTE *stRow; static DWORD stReqT, stFired, stPadPrev, stInj, stCnt[6]; static struct { DWORD arr, st, n, mine, h; } stArr[96]; static int stArrN;
+static int stYawK = 0, stStickK = 2;   /* (436) 毎回 同じ値(体の向き 0・スティック 2)を学んでいたので 初めから使う(走ると学び直す)。前は 学ぶ前は 全部「後ろ」になっていた */ static DWORD stYawV[8], stStickV[4], stLog;
+static float stWant; static int stSxy[4]; static DWORD stGW[11][4];   /* 向けたい 世界の向き(atan2(x, z)) */
+static int stHave;
+static void st_inject(DWORD obj)
+{
+    DWORD a40 = rd_fast(obj + 0x40), arr, st, n; int j;
+    if (!a40 || !stRow || IsBadWritePtr((void *)(a40 + 0x38), 8)) return;
+    arr = rd_fast(a40 + 0x38); st = *(volatile WORD *)(a40 + 0x3C); n = *(volatile WORD *)(a40 + 0x3E);
+    for (j = 0; j < stArrN; j++) if (stArr[j].mine == arr) return;
+    if (!arr || n > 300) return;
+    g_hh = arr_hash(arr, st, n);
+    for (j = 0; j < stArrN; j++) if (stArr[j].arr == arr && stArr[j].st == st && stArr[j].n == n && stArr[j].h == g_hh) break;
+    if (j >= stArrN) {
+        DWORD *na;
+        if (stArrN >= 96) { stArrN = 0; j = 0; arrRebuild++; }
+        if (IsBadReadPtr((void *)(arr + st * 4), n * 4)) return;
+        na = (DWORD *)arr_alloc((n + 1) * 4);
+        if (!na) return;
+        na[0] = (DWORD)stRow; memcpy(na + 1, (void *)(arr + st * 4), n * 4);
+        {   DWORD r; int q, d;   /* (433) ゲームの行で 行き先が 前後左右の動作の物を 型として覚える(+0x0A〜+0x1F の印。ガード歩きは +0x12 = 0x800 などが要る) */
+            for (q = 1; q <= (int)n; q++) { r = na[q]; if (r < 0x10000 || IsBadReadPtr((void *)r, 32)) continue;
+                for (d = 0; d < 4; d++) if (!stTplOk[d] && stMot[d] >= 0 && *(volatile WORD *)(r + 0x10) == (WORD)stMot[d]) { memcpy(stTpl[d], (void *)r, 32); stTplOk[d] = 1;
+                    mod_log("[ステップ] (433) 動作 %d の行の型を覚えた: %u %u %u %u %u %u %u %u / %u %u %u %u %u %u %u %u", stMot[d], ((WORD *)stTpl[d])[0], ((WORD *)stTpl[d])[1], ((WORD *)stTpl[d])[2], ((WORD *)stTpl[d])[3], ((WORD *)stTpl[d])[4], ((WORD *)stTpl[d])[5], ((WORD *)stTpl[d])[6], ((WORD *)stTpl[d])[7], ((WORD *)stTpl[d])[8], ((WORD *)stTpl[d])[9], ((WORD *)stTpl[d])[10], ((WORD *)stTpl[d])[11], ((WORD *)stTpl[d])[12], ((WORD *)stTpl[d])[13], ((WORD *)stTpl[d])[14], ((WORD *)stTpl[d])[15]); } }
+        }
+        stArr[stArrN].arr = arr; stArr[stArrN].st = st; stArr[stArrN].n = n; stArr[stArrN].mine = (DWORD)na; stArr[stArrN].h = g_hh; stArrN++;
+    }
+    *(volatile DWORD *)(a40 + 0x38) = stArr[j].mine; *(volatile WORD *)(a40 + 0x3C) = 0; *(volatile WORD *)(a40 + 0x3E) = (WORD)(n + 1);
+    stInj++;
+}
+static int stDirNow = 1; static DWORD stUsedT, stPlObj, stPadDump[20]; static int stXin = -9, stXlx, stXly; static float stPushX, stPushZ; static DWORD stPushT0, stPushLast; static int stPushOn; static DWORD stDirCnt[4];
+static DWORD stPosA[16]; static int stPosN, stPosLog; static float stPosX0, stPosZ0, stPosMoved; static DWORD stHoldM = 0xFFFF, stHoldT, stHoldCnt, stPushDone, stScanCnt[3];   /* (432) */
+/* (432) 本当の位置を探す: 動く物の表(+0x34 / +0x3C)は写しで、書いても戻される。体の物・行動の部品・動く物の 0〜0xFFC で x と(+8 に)z が同じ所を全部 覚える */
+static void st_findPos(DWORD actor, DWORD comp)
+{
+    DWORD pt = rdw(g_base + A(0x9C39E4)), b9 = rdw(g_base + A(0x9C39C8)), tbl = rdw(g_base + A(0x9C3A28)), p1, u, objs[4]; float x, z; int i, k;
+    stPosN = 0;
+    if (!pt || !b9 || !tbl || (p1 = rdw(pt + 0x110)) >= 150) return;
+    u = b9 + 0x237F8 + p1 * 0xE8; if (IsBadReadPtr((void *)u, 0xE8)) return;
+    x = *(volatile float *)(u + 0x34); z = *(volatile float *)(u + 0x3C); stPosX0 = x; stPosZ0 = z;
+    objs[0] = actor; objs[1] = rdw(tbl + 0xDC + p1 * 4); objs[2] = comp; objs[3] = 0;
+    for (i = 0; i < 3; i++) {
+        DWORD o = objs[i];
+        if (!o || (i && (o == objs[0] || (i == 2 && o == objs[1])))) continue;
+        if (IsBadReadPtr((void *)o, 0x1008)) continue;
+        for (k = 0; k < 0x1000 && stPosN < 16; k += 4) {
+            float a = *(volatile float *)(o + k), c = *(volatile float *)(o + k + 8);
+            if (a - x < 0.5f && a - x > -0.5f && c - z < 0.5f && c - z > -0.5f && (x > 1 || x < -1)) { stPosA[stPosN++] = o + k; stScanCnt[i]++; }
+        }
+    }
+    if (stPosLog++ < 6) { char b[400]; int n = 0; for (k = 0; k < stPosN && n < 360; k++) { DWORD a = stPosA[k]; n += sprintf(b + n, " %s+%lX", a - objs[0] < 0x1000 ? "体" : a - objs[1] < 0x1000 ? "表の体" : "部品", a - objs[0] < 0x1000 ? a - objs[0] : a - objs[1] < 0x1000 ? a - objs[1] : a - objs[2]); }
+        b[n] = 0; mod_log("[ステップ] (432) 位置の候補 %d 個(x %.0f z %.0f):%s", stPosN, x, z, b); }
+}
+/* (434) +688420(当たりの処理)の入口から: 当てた側の体(+0x60)が 1P で、ステップの動作の間なら 当たりを丸ごと飛ばす */
+int __cdecl st_hitSkip(DWORD hit)
+{
+    DWORD pt, tbl, p1, me;
+    if (!stNH || !hit || IsBadReadPtr((void *)(hit + 0x60), 4)) return 0;
+    pt = rd_fast(g_base + A(0x9C39E4)); tbl = rd_fast(g_base + A(0x9C3A28));
+    if (!pt || !tbl || (p1 = rd_fast(pt + 0x110)) >= 150) return 0;
+    {   DWORD b9 = rd_fast(g_base + A(0x9C39C8)), h = b9 ? rd_fast(b9 + 0x237F8 + p1 * 0xE8 + 0x7C) : 0xFFFF; me = h < 0x2000 ? rd_fast(tbl + 0xDC + h * 4) : 0; }   /* 体の表は 動く物 +0x7C の番号で引く(ea_factor と同じ) */
+    if (!me || rd_fast(hit + 0x60) != me) return 0;
+    stNHCnt++; return 1;
+}
+static DWORD stRestore; static float stRejDy; static int stRejN; static XInputGetStateFn stXg; static WORD stXLast; static DWORD stXCnt[2], stPadGuard = 0x0100, stPadStep = 0x1000;   /* (437) */
+static void st_rejLog(int why, DWORD act, DWORD s0, DWORD s1)   /* (435) 出さなかった理由を 30 回まで */
+{
+    if (stRejN++ >= 30) return;
+    mod_log("[ステップ] (435) 出さなかった: %s(動作 %lu、印 %08lX %08lX、地面との差 %.0f)", why == 1 ? "空中のやられ" : why == 2 ? "ジャンプの動作" : "地面から高い", act, s0, s1, why == 3 ? stRejDy : 0.0f);
+}
+static int stMotFor(int d) { return stMot[d] >= 0 ? stMot[d] : -1; }
+static DWORD st_cond(DWORD obj, DWORD f, DWORD res)
+{
+    DWORD a40 = rd_fast(obj + 0x40), act = a40 ? rd_fast(a40) : 0xFFFFFFFF, q = a40 ? rd_fast(a40 + 0x10) : 0, s0 = q ? rd_fast(q) : 0, s1 = q ? rd_fast(q + 4) : 0, now = GetTickCount(), actor, vt;
+    int kind, m;
+    if (!(f & 1)) return res & ~0xFFu;
+    /* (431) × の押し始めを ここ(動作の行を調べる時)で見る。前は フレームの終わり(fw_stat)で見ていたので、同じフレームで ゲームの × の行(ジャンプなど)が先に通り 2 回押しが要った */
+    if ((plPadLo & 0x10000000) && (plPadLo & 0x02000000) && !(stPadPrev & 0x02000000) && now - plPadT < 100 && plPadT != stUsedT) { stReqT = now; stUsedT = plPadT; stCnt[4]++; stXCnt[0]++; }
+    if (stXg) {   /* (437) パッドは XInput を ここで直接読む(ゲームのボタンの記録は 行を調べた後に来るフレームがあり、その時は ゲームの × の行(ジャンプ)が先に通っていた) */
+        XInState xs; WORD b = 0;
+        if (stXg(0, &xs) == 0) b = xs.buttons;
+        if ((b & stPadGuard) && (b & stPadStep) && !(stXLast & stPadStep) && !stReqT) { stReqT = now; stCnt[4]++; stXCnt[1]++; }
+        stXLast = b;
+    }
+    if (!stReqT || now - stReqT > 300) return res & ~0xFFu;
+    if ((s0 & 0x400) && (s1 & 2)) { stCnt[1]++; st_rejLog(1, act, s0, s1); return res & ~0xFFu; }   /* 空中のやられ。(435) 前は s1 & 2 だけで見ていて、ガード歩き(13〜16)でも 出せなかった */
+    if (act == 21 || act == 22 || act == 36 || act == 98 || act == 99 || act == 111 || act == 112) { stAirCnt[0]++; stReqT = 0; st_rejLog(2, act, s0, s1); return res & ~0xFFu; }   /* (434) ジャンプ(21 出始め・22 空中)など。+0x400 は ジャンプ・やられの両方に付いていた */
+    {   DWORD pt3 = rd_fast(g_base + A(0x9C39E4)), b93 = rd_fast(g_base + A(0x9C39C8)), p13;   /* (434) 地面(立ち・走り・ガードの時の高さ)から 高い = 空中 */
+        if (pt3 && b93 && (p13 = rd_fast(pt3 + 0x110)) < 150 && stGroundT) { float y = *(volatile float *)(b93 + 0x237F8 + p13 * 0xE8 + 0x38), dy = y - stGroundY;
+            if (dy > stAirH || dy < -stAirH) { stAirCnt[1]++; stReqT = 0; stRejDy = dy; st_rejLog(3, act, s0, s1); return res & ~0xFFu; } } }
+    if (stCool && stLastFire && now - stLastFire < stCool) { stAirCnt[2]++; stReqT = 0; return res & ~0xFFu; }   /* (434) 連打しすぎない */
+    kind = (s0 & 0x400) ? 4 : (act < 100) ? 1 : 2;
+    if (!(stWhen & kind)) { stCnt[2]++; return res & ~0xFFu; }
+    stReqT = 0; stFired = now; stCnt[0]++; stLastFire = now;
+    {   DWORD pd = rd_fast(g_base + A(0x9C3E04)); int k4; if (pd && !IsBadReadPtr((void *)pd, 80)) for (k4 = 0; k4 < 20; k4++) stPadDump[k4] = rd_fast(pd + k4 * 4); stXlx = stSxy[0]; stXly = stSxy[1]; }   /* (431) 出した時のパッド */
+    actor = rd_fast(obj + 0x30); if (!actor) actor = rd_fast(obj + 0x10);
+    /* (430) ターゲットがいれば その方を向く(向きは変えずに動く) */
+    if (stFace && actor && (vt = rd_fast(actor)) && rd_fast(vt + 0x80)) {
+        DWORD pt = rd_fast(g_base + A(0x9C39E4)), tidx = pt ? rd_fast(pt + 0x11C) : 0xFFFF, tbl = rd_fast(g_base + A(0x9C3A28)), tgt = (tbl && tidx < 0x96) ? rd_fast(tbl + 0xDC + tidx * 4) : 0, me = rd_fast(rd_fast(obj + 8) + 0xC);
+        if (tgt && me && tgt != me) {
+            float ga = face_angle_call(g_base + A(0x632840), tgt, me), yaw = *(volatile float *)(actor + 0x44), d;
+            if (ga > -100 && ga < 100) { d = wrap_pi(ga - yaw); *(volatile float *)(actor + 0x44) = wrap_pi(yaw + d); ((TurnFn)rd_fast(vt + 0x80))(actor, d); stCnt[3]++; }
+        }
+    }
+    /* 動く向き: スティック(カメラから)を 体の向きと比べて 前・後ろ・左・右。スティック無しは NoStick */
+    {   int d = stNoStick > 0 ? 0 : 1;
+        float bodyA = 0; int haveBody = 0;
+        if (actor && stYawK >= 0) { int sg = (stYawK & 1) ? -1 : 1, off = stYawK >> 1; bodyA = wrap_pi((*(volatile float *)(actor + 0x44) - off * 1.5707963f) * sg); haveBody = 1; }   /* 世界の向き(atan2(x, z)) */
+        if (stHave && haveBody) {
+            float rel = wrap_pi(stWant - bodyA);
+            if (rel > -0.785f && rel < 0.785f) d = 0; else if (rel > 2.356f || rel < -2.356f) d = 1; else d = (rel > 0) == (stLR > 0) ? 3 : 2;
+        }
+        stDirNow = d; stDirCnt[d]++;
+        m = stMotFor(d);
+        if (stPush && haveBody) {   /* 自分で動かす方向 = 体の向き基準の 前後左右(スティックの細かい角度は使わない) */
+            float a = bodyA + (d == 0 ? 0 : d == 1 ? 3.14159265f : ((d == 3) == (stLR > 0) ? 1.5707963f : -1.5707963f));
+            stPushX = sinf(a); stPushZ = cosf(a); stPushT0 = now; stPushLast = now; stPushOn = 1; stPosMoved = 0;
+            stPosN = 0; {   DWORD pt2 = rdw(g_base + A(0x9C39E4)), b92 = rdw(g_base + A(0x9C39C8)), p12; if (pt2 && b92 && (p12 = rdw(pt2 + 0x110)) < 150) { stPosX0 = *(volatile float *)(b92 + 0x237F8 + p12 * 0xE8 + 0x34); stPosZ0 = *(volatile float *)(b92 + 0x237F8 + p12 * 0xE8 + 0x3C); } }   /* (433) 位置は書かない(432 で効かなかった)。動いた量を測るだけ */
+        }
+    }
+    if (m < 0) { stCnt[5]++; return res & ~0xFFu; }   /* 動作を変えない(自分で動かすだけ) */
+    {   int d2 = stDirNow & 3; WORD w[16]; int k;   /* (433) 行き先の動作の型(ゲームの行の 印)を使う。前は 867 の行の印のままで、ガード歩き(14〜16)には移れていなかった */
+        static const WORD def[16] = {6, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 512, 65281, 255, 867, 0, 33023, 25700, 0, 20, 32768, 32767};
+        if (stTplOk[d2]) { memcpy(w, stTpl[d2], 32); stTplUse++; } else memcpy(w, def, 32);
+        w[0] = 6; for (k = 1; k < 5; k++) w[k] = 0xFFFF; w[8] = (WORD)m;
+        memcpy(stRow, w, 32);
+    }
+    stHoldM = (DWORD)m; stHoldT = now;
+    if (stNoHit) { stNH = 1; stNHM = (DWORD)m; stNHT = now; stNHSeen = 0; stNoHitOn = 1; }   /* (434) */   /* (432) この動作の間 ほかの行を通さない(ガード歩きは スティックが その向きでないと すぐ終わっていた) */
+    if (stLog++ < 40) mod_log("[ステップ] (430) 動作 %lu(%s)→ %d(%s)", act, kind == 4 ? "やられ" : kind == 2 ? "コンボ" : "立ち・移動", m, stDirNow == 0 ? "前" : stDirNow == 1 ? "後ろ" : stDirNow == 2 ? "左" : "右");
+    return res | 1;
+}
+/* 毎フレーム(fw_stat): ボタンの押し始め・スティックの向き・向きの決まりを学ぶ */
+static void st_frame(void)
+{
+    static float px, pz; static DWORD pT; static int pOk;
+    DWORD lo = plPadLo, now = GetTickCount(), pt, b9, p1, u, pad, ctl, cam, tbl, body, k;
+    if (!stRow) {
+        stRow = (BYTE *)VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (stRow) { WORD w[16] = {6, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 512, 65281, 255, 867, 0, 33023, 25700, 0, 20, 32768, 32767}; w[8] = (WORD)stMotion; memcpy(stRow, w, 32); memcpy(stRow + 64, w, 32); }
+    }
+    if (stRow && memcmp(stRow, stRow + 64, 32)) { memcpy(stRow, stRow + 64, 32); stRestore++; }   /* (437) 出した後は 元の行の形に戻す。ガード歩きの行の形のままだと ゲームが その行を調べなくなり(条件を聞かれない)、2 回目から出なかった */
+    stPadPrev = lo;   /* (431) 押し始めは st_cond で見る */
+    {   static XInputGetStateFn xg; static int tried; XInState xs;   /* (430) 左スティックは XInput から(ゲームのパッドの +0 / +4 は 0 だった) */
+        if (!tried) { HMODULE xm = LoadLibraryA("xinput1_3.dll"); if (!xm) xm = LoadLibraryA("xinput9_1_0.dll"); if (xm) xg = (XInputGetStateFn)GetProcAddress(xm, "XInputGetState"); tried = 1; stXg = xg; }
+        stSxy[0] = stSxy[1] = 0;
+        stXin = xg ? (int)xg(0, &xs) : -1;
+        if (stXin == 0) { stSxy[0] = xs.lx; stSxy[1] = xs.ly; }
+    }
+    if (stPushOn) {   /* (430) Ms の間 Distance だけ 動く物の位置(+0x34 / +0x3C)を動かす */
+        DWORD pt0 = rdw(g_base + A(0x9C39E4)), b90 = rdw(g_base + A(0x9C39C8)), p10;
+        if (now - stPushT0 > (DWORD)(stHoldMs > 50 ? stHoldMs : stMs) || !pt0 || !b90 || (p10 = rdw(pt0 + 0x110)) >= 150) {
+            stPushOn = 0;
+            if (pt0 && b90 && (p10 = rdw(pt0 + 0x110)) < 150 && stPushDone++ < 30) {   /* (432) 実際に動いた量 */
+                DWORD uu = b90 + 0x237F8 + p10 * 0xE8; float dx = *(volatile float *)(uu + 0x34) - stPosX0, dz = *(volatile float *)(uu + 0x3C) - stPosZ0;
+                mod_log("[ステップ] (433) %s 動いた %.0f(向きに沿って %.0f)", stDirNow == 0 ? "前" : stDirNow == 1 ? "後ろ" : stDirNow == 2 ? "左" : "右", sqrtf(dx * dx + dz * dz), dx * stPushX + dz * stPushZ);
+            }
+        }
+        else {
+            DWORD uu = b90 + 0x237F8 + p10 * 0xE8, dt = now - stPushLast; float step;
+            if (dt > 50) dt = 50;
+            step = (float)stDist * (float)dt / (float)stMs;
+            (void)uu; stPosMoved += step;   /* (433) 書かない */
+            stPushLast = now;
+        }
+    }
+    pt = rdw(g_base + A(0x9C39E4)); b9 = rdw(g_base + A(0x9C39C8)); tbl = rdw(g_base + A(0x9C3A28));
+    if (!pt || !b9 || !tbl || (p1 = rdw(pt + 0x110)) >= 150) { pOk = 0; return; }
+    u = b9 + 0x237F8 + p1 * 0xE8;
+    if (IsBadReadPtr((void *)u, 0xE8)) return;
+    {   DWORD a = plActNow; if (a <= 5 || (a >= 10 && a <= 16) || a == 97) { stGroundY = *(volatile float *)(u + 0x38); stGroundT = now; } }   /* (434) 地面の高さ */
+    ctl = camCtl; cam = ctl && !IsBadReadPtr((void *)ctl, 8) ? rdw(ctl + 4) : 0;
+    pad = rdw(g_base + A(0x9C3E04));
+    if (!cam || IsBadReadPtr((void *)cam, 0x20) || !pad || IsBadReadPtr((void *)pad, 0x10)) return;
+    {   float fx = *(volatile float *)(cam + 0x04) - *(volatile float *)(cam + 0x14), fz = *(volatile float *)(cam + 0x0C) - *(volatile float *)(cam + 0x1C), fl = sqrtf(fx * fx + fz * fz);
+        int sx = stSxy[0] / 256, sy = stSxy[1] / 256, c;   /* (430) XInput(-128〜127) */
+        stSxy[2] = (int)rdw(pad + 0x10); stSxy[3] = (int)rdw(pad + 0x14);
+        float cx = (float)px, cz = (float)pz, x = *(volatile float *)(u + 0x34), z = *(volatile float *)(u + 0x3C);
+        if (fl < 1) return;
+        fx /= fl; fz /= fl;
+        if (sx > -40 && sx < 40) sx = 0;
+        if (sy > -40 && sy < 40) sy = 0;
+        /* スティックの向き(カメラから): 4 通り(横 ±、縦 ±)を 走っている時の動きで学ぶ */
+        if (pOk && now - pT >= 100) {
+            float dx = x - cx, dz = z - cz, dl = sqrtf(dx * dx + dz * dz);
+            DWORD act = plActNow, o = stPlObj;   /* (431) 動作は 行動の部品の物(cond_probe の obj)から。前は 体の物 +0x40 を読んでいて 違った */
+            if (dl > 8 && act >= 10 && act <= 20 && stYawK >= 0 && o) {   /* (430) ガード中の動作ごとに 体の向きから見た動く向きを数える(前後左右の動作の番号を知るため) */
+                DWORD ac = rdw(o + 0x30); if (!ac) ac = rdw(o + 0x10);
+                if (ac) { int sg = (stYawK & 1) ? -1 : 1, off = stYawK >> 1; float ba = wrap_pi((*(volatile float *)(ac + 0x44) - off * 1.5707963f) * sg), rl = wrap_pi(atan2f(dx, dz) - ba);
+                    int qd = (rl > -0.785f && rl < 0.785f) ? 0 : (rl > 2.356f || rl < -2.356f) ? 1 : rl > 0 ? 3 : 2;
+                    stGW[act - 10][qd]++; }
+            }
+            if (dl > 20 && (sx || sy) && act >= 1 && act <= 5) {
+                float va = atan2f(dx, dz);
+                for (c = 0; c < 4; c++) {
+                    float kx = (c & 1) ? -1.0f : 1.0f, ky = (c & 2) ? -1.0f : 1.0f;
+                    float wx = fx * sy * ky + fz * sx * kx, wz = fz * sy * ky - fx * sx * kx;
+                    if (fabs(wrap_pi(atan2f(wx, wz) - va)) < 0.35f) stStickV[c]++;
+                }
+                {   int best = 0; for (c = 1; c < 4; c++) if (stStickV[c] > stStickV[best]) best = c;
+                    if (stStickV[best] >= 15 && stStickK != best) { stStickK = best; mod_log("[ステップ] (429) スティックの向きを学んだ: %d(%lu %lu %lu %lu)", best, stStickV[0], stStickV[1], stStickV[2], stStickV[3]); } }
+            }
+            px = x; pz = z; pT = now;
+        }
+        if (!pOk) { px = x; pz = z; pT = now; pOk = 1; }
+        /* 向けたい方向 */
+        if (sx || sy) {
+            int c2 = stStickK >= 0 ? stStickK : 0;
+            float kx = (c2 & 1) ? -1.0f : 1.0f, ky = (c2 & 2) ? -1.0f : 1.0f;
+            float wx = fx * sy * ky + fz * sx * kx, wz = fz * sy * ky - fx * sx * kx;
+            stWant = atan2f(wx, wz); stHave = stStickK >= 0;
+        } else {   /* スティック無し: 今の体の向き(前 / 後ろ)= 向きを回さない */
+            stHave = 0;
+            if (stNoStick > 0 && stDir < 0) { stHave = 0; }
+        }
+    }
+    /* 体の向きの決まり: +632840(相手, 自分)の角度と atan2(dx, dz) を 8 通りで比べる */
+    if (stYawK < 0 && (body = rdw(tbl + 0xDC + p1 * 4)) != 0) {
+        static DWORD t2; if (now - t2 < 200) return; t2 = now;
+        for (k = 0; k < 150; k++) {
+            DWORD o = rdw(tbl + 0xDC + k * 4), uu = b9 + 0x237F8 + k * 0xE8; float ga, dx, dz, a; int c;
+            if (k == p1 || !o || rdw(uu + 0x7C) != k || !(*(volatile BYTE *)(uu + 0xD0) & 1)) continue;
+            dx = *(volatile float *)(uu + 0x34) - *(volatile float *)(u + 0x34); dz = *(volatile float *)(uu + 0x3C) - *(volatile float *)(u + 0x3C);
+            if (dx * dx + dz * dz < 200 * 200) continue;
+            ga = face_angle_call(g_base + A(0x632840), o, body);
+            if (!(ga > -100 && ga < 100)) break;
+            a = atan2f(dx, dz);
+            for (c = 0; c < 8; c++) { int sg = (c & 1) ? -1 : 1, off = c >> 1; if (fabs(wrap_pi(ga - (sg * a + off * 1.5707963f))) < 0.05f) stYawV[c]++; }
+            {   int best = 0; for (c = 1; c < 8; c++) if (stYawV[c] > stYawV[best]) best = c;
+                if (stYawV[best] >= 10) { stYawK = best; mod_log("[ステップ] (429) 体の向きの決まりを学んだ: %d", best); } }
+            break;
+        }
+    }
+}
+/* (438) [Debug] MotionDump=1: 1P の動作が変わるたびに(番号ごとに 1 回、300 個まで)動作の物(行動の部品 +0x40)・動作のデータ(+0x10)・行の並び(+0x38)を
+   DW8E_MotionDump.txt に。番地は その塊(VirtualQuery の割り当て)の始まりからの位置も。塊は 1 回ずつ DW8E_MotDump_番地.bin に書き出す(8MB まで)。
+   武器の種類・種類の表([9C3BF4] + 種類 × 0x18)も書く。武器の技(軽功・転身・無影脚)の動きを 他の武器に足すための調べ */
+static DWORD mdSeen[4096 / 32], mdBases[64]; static int mdBaseN, mdN; static DWORD mdLastType = 0xFFFF;
+static DWORD mdFiles[128]; static int mdFileN;
+static void md_dumpBlock(FILE *f, const char *what, DWORD a)
+{
+    MEMORY_BASIC_INFORMATION mb; DWORD base, size = 0; int k;
+    {   LONG n = ldPos, i, best = -1;   /* (439) 読んだファイルの中か(新しい物から) */
+        for (i = n - 1; i >= 0 && i >= n - LD_N; i--) { LONG j = i & (LD_N - 1); if (ldBuf[j] && a >= ldBuf[j] && a < ldBuf[j] + ldSz[j]) { best = j; break; } }
+        if (best >= 0) {
+            DWORD id = ldId[best], b = ldBuf[best], sz = ldSz[best];
+            fprintf(f, "  %s %08lX = ファイル %lu(0x%lX)+ %lX(大きさ %lX、入れ物 %08lX)\r\n", what, a, id, id, a - b, sz, b);
+            for (k = 0; k < mdFileN; k++) if (mdFiles[k] == id) return;
+            if (mdFileN < 128) mdFiles[mdFileN++] = id;
+            if (sz <= 0x2000000 && !IsBadReadPtr((void *)b, sz)) { char path[MAX_PATH]; FILE *o; snprintf(path, sizeof(path), "%s\\DW8E_MotFile_%05lu.bin", g_dir, id);
+                if ((o = fopen(path, "wb")) != NULL) { fwrite((void *)b, 1, sz, o); fclose(o); fprintf(f, "    → %s に書いた(今のメモリの中身)\r\n", path); } }
+            return;
+        }
+        fprintf(f, "  %s %08lX: 読んだファイルの中に無い(覚えた %ld 件)\r\n", what, a, n);
+    }
+    if (!a || !VirtualQuery((void *)a, &mb, sizeof(mb))) { fprintf(f, "  %s %08lX(塊 不明)\r\n", what, a); return; }
+    base = (DWORD)mb.AllocationBase;
+    {   DWORD p = base; MEMORY_BASIC_INFORMATION m2; while (VirtualQuery((void *)p, &m2, sizeof(m2)) && (DWORD)m2.AllocationBase == base && m2.State == MEM_COMMIT) { p += m2.RegionSize; } size = p - base; }
+    fprintf(f, "  %s %08lX = 塊 %08lX + %lX(塊の大きさ %lX)\r\n", what, a, base, a - base, size);
+    for (k = 0; k < mdBaseN; k++) if (mdBases[k] == base) return;
+    if (mdBaseN < 64) mdBases[mdBaseN++] = base;
+    if (size && size <= 0x800000 && base != g_base) {
+        char path[MAX_PATH]; FILE *o; snprintf(path, sizeof(path), "%s\\DW8E_MotDump_%08lX.bin", g_dir, base);
+        if ((o = fopen(path, "wb")) != NULL) { fwrite((void *)base, 1, size, o); fclose(o); fprintf(f, "    → %s に書いた\r\n", path); }
+    }
+}
+/* (440) 動作のデータが 読んだファイルの中に無かった(縮めたファイルを 別の所に広げている見込み)ので、メモリの中身(番地を含まない 0x40 バイト)を印にして
+   Aldnoah の展開(Aldnoah-Engine-2.023\\DW8E_Unpacked の下 全部)のファイルから探す。別のスレッドで 1 回。DW8E_MotScan.txt に */
+#define MS_N 48
+static BYTE msSig[MS_N][64]; static char msName[MS_N][48]; static int msN, msStarted; static DWORD msHit[MS_N];
+static FILE *msF; static DWORD msFiles; static unsigned long long msBytes;
+static void ms_add(const char *name, DWORD a)
+{
+    int k, z = 0;
+    if (msN >= MS_N || msStarted || !a || IsBadReadPtr((void *)a, 64)) return;
+    for (k = 0; k < 64; k++) if (((BYTE *)a)[k]) z++;
+    if (z < 12) return;
+    memcpy(msSig[msN], (void *)a, 64); lstrcpynA(msName[msN], name, 48); msN++;
+}
+static void ms_scanDir(const char *dir, BYTE *buf, DWORD bufSz)
+{
+    char pat[MAX_PATH]; WIN32_FIND_DATAA fd; HANDLE h;
+    snprintf(pat, sizeof(pat), "%s\\*", dir);
+    if ((h = FindFirstFileA(pat, &fd)) == INVALID_HANDLE_VALUE) return;
+    do {
+        char path[MAX_PATH];
+        if (fd.cFileName[0] == '.') continue;
+        snprintf(path, sizeof(path), "%s\\%s", dir, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { ms_scanDir(path, buf, bufSz); continue; }
+        if (fd.nFileSizeHigh || fd.nFileSizeLow < 64 || fd.nFileSizeLow > bufSz) continue;
+        {   HANDLE fh = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL); DWORD got = 0, i; int k;
+            if (fh == INVALID_HANDLE_VALUE) continue;
+            if (ReadFile(fh, buf, fd.nFileSizeLow, &got, NULL) && got == fd.nFileSizeLow) {
+                msFiles++; msBytes += got;
+                for (i = 0; i + 64 <= got; i += 2) {
+                    for (k = 0; k < msN; k++) if (*(DWORD *)(buf + i) == *(DWORD *)msSig[k] && !memcmp(buf + i, msSig[k], 64)) {
+                        msHit[k]++; if (msF && msHit[k] <= 40) { fprintf(msF, "%s\t+%lX\t(大きさ %lX)\t%s\r\n", msName[k], i, got, path); fflush(msF); } }
+                }
+            }
+            CloseHandle(fh);
+        }
+        Sleep(0);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+}
+static DWORD WINAPI ms_thread(LPVOID p)
+{
+    char path[MAX_PATH], dir[MAX_PATH]; BYTE *buf; DWORD t0 = GetTickCount(); int k; (void)p;
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    snprintf(path, sizeof(path), "%s\\DW8E_MotScan.txt", g_dir);
+    if (!(msF = fopen(path, "ab"))) return 0;
+    fprintf(msF, "\r\n# (440) %s 印 %d 個で 探す\r\n", MOD_VERSION, msN);
+    for (k = 0; k < msN; k++) { int j; fprintf(msF, "# %s:", msName[k]); for (j = 0; j < 64; j += 2) fprintf(msF, " %u", *(WORD *)(msSig[k] + j)); fprintf(msF, "\r\n"); }
+    fflush(msF);
+    buf = (BYTE *)VirtualAlloc(NULL, 0x6000000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    snprintf(dir, sizeof(dir), "%s\\Aldnoah-Engine-2.023\\DW8E_Unpacked", g_dir);
+    if (buf) ms_scanDir(dir, buf, 0x6000000);
+    fprintf(msF, "# 終わり: ファイル %lu 個・%llu MB・%lu 秒。見つかった数:", msFiles, msBytes >> 20, (GetTickCount() - t0) / 1000);
+    for (k = 0; k < msN; k++) fprintf(msF, " %s=%lu", msName[k], msHit[k]);
+    fprintf(msF, "\r\n"); fclose(msF); msF = NULL;
+    if (buf) VirtualFree(buf, 0, MEM_RELEASE);
+    mod_log("[動作のデータの調べ] (440) Aldnoah の展開を探し終えた(ファイル %lu 個)→ DW8E_MotScan.txt", msFiles);
+    return 0;
+}
+static void md_probe(DWORD obj, DWORD a40, DWORD act)
+{
+    char path[MAX_PATH]; FILE *f; DWORD q, arr, wt = 0xFFFF; int k;
+    if (act >= 4096 || (mdSeen[act >> 5] & (1u << (act & 31))) || mdN >= 300 || !a40) return;
+    mdSeen[act >> 5] |= 1u << (act & 31); mdN++;
+    snprintf(path, sizeof(path), "%s\\DW8E_MotionDump.txt", g_dir);
+    if (!(f = fopen(path, "ab"))) return;
+    {   DWORD pt = rdw(g_base + A(0x9C39E4)), p1, rec, wtab = rdw(g_base + A(0x9C3BEC)), ttab = rdw(g_base + A(0x9C3BF4));
+        if (pt && (p1 = rdw(pt + 0x110)) < 150) { DWORD pr = pt + p1 * 0x280; rec = rdw(pr + 0xF8);
+            if (rec && wtab) { DWORD slot = *(volatile BYTE *)(pr + 0x240); short wid = *(volatile short *)(rec + slot * 2 + 0x34); if (wid >= 0 && wid < 0x1350) wt = (DWORD)*(volatile short *)(wtab + wid * 0x34);
+                if (wt != mdLastType) { mdLastType = wt; fprintf(f, "\r\n== (438) %s 武器 %d の種類 %lu", MOD_VERSION, wid, wt);
+                    if (ttab && wt <= 0x7C) { fprintf(f, " 種類の表:"); for (k = 0; k < 0x18; k++) fprintf(f, " %02X", *(volatile BYTE *)(ttab + wt * 0x18 + k)); }
+                    if (wid >= 0) { fprintf(f, " 武器の表:"); for (k = 0; k < 0x34; k++) fprintf(f, " %02X", *(volatile BYTE *)(wtab + wid * 0x34 + k)); }
+                    fprintf(f, "\r\n"); } } } }
+    q = rd_fast(a40 + 0x10); arr = rd_fast(a40 + 0x38);
+    if (act == 0 || act == 5 || act == 21 || act == 98 || act == 110 || act == 111 || act == 464 || act == 683 || act == 867 || act == 888 || act == 948 || act == 3091 || act == 3099 || act == 3168 || act == 1608)
+    {   char nm[48]; WORD st0 = *(volatile WORD *)(a40 + 0x3C), n0 = *(volatile WORD *)(a40 + 0x3E);   /* (440) 印を集める(決めた動作だけ) */
+        snprintf(nm, sizeof(nm), "種類%lu 動作%lu データ", wt, act); ms_add(nm, q);
+        if (arr && n0 && n0 < 300 && !IsBadReadPtr((void *)(arr + st0 * 4), 4)) { snprintf(nm, sizeof(nm), "種類%lu 動作%lu 行", wt, act); ms_add(nm, rd_fast(arr + st0 * 4)); }
+        if ((msN >= MS_N || (act == 867 && msN >= 8) || mdN >= 150) && !msStarted) { msStarted = 1; CloseHandle(CreateThread(NULL, 0, ms_thread, NULL, 0, NULL)); mod_log("[動作のデータの調べ] (440) 印 %d 個で Aldnoah の展開を探し始めた", msN); }
+    }
+    fprintf(f, "動作 %lu: 物 %08lX:", act, a40); for (k = 0; k < 0x48; k += 4) fprintf(f, " %08lX", rd_fast(a40 + k)); fprintf(f, "\r\n");
+    if (q && !IsBadReadPtr((void *)q, 0x40)) { fprintf(f, "  データ:"); for (k = 0; k < 0x40; k += 2) fprintf(f, " %u", *(volatile WORD *)(q + k)); fprintf(f, "\r\n"); }
+    md_dumpBlock(f, "データ", q);
+    md_dumpBlock(f, "+4(動きの見込み)", rd_fast(a40 + 4));
+    md_dumpBlock(f, "+0x14", rd_fast(a40 + 0x14));
+    if (arr) { WORD st = *(volatile WORD *)(a40 + 0x3C), n = *(volatile WORD *)(a40 + 0x3E); DWORD r0 = 0;
+        fprintf(f, "  行の並び %08lX 始め %u 数 %u\r\n", arr, st, n);
+        md_dumpBlock(f, "行の並び", arr);
+        if (n && n < 300 && !IsBadReadPtr((void *)(arr + st * 4), 4)) { r0 = rd_fast(arr + st * 4); md_dumpBlock(f, "最初の行", r0); } }
+    fclose(f);
+}
+/* (442) [Action] Tenshin=869: 武器の動作のファイル(data\\moveset)に 転身を 動作 869 として足した武器では、やられ(動作 3000〜3199)の間に × で 869 へ。
+   1P の今の動作の行の並びの先頭に mod の行(867 の行の形、行き先 869)を足し、その行の条件を mod が決める(ステップと同じ仕組み) */
+/* (449) 武器の種類 → 動作の組の番号(DW8E は 種類 83〜91 の新しい武器に 動作の組 29・39・40・41・48・55・57・60・63 を使う。種類 77〜82 は まだ分からない) */
+static int wt_moveset(int wt)
+{
+    static const signed char nw[9] = {29, 39, 40, 41, 48, 55, 57, 60, 63};
+    {   static const signed char old9[9] = {29, 39, 40, 41, 48, 55, 57, 60, 63}; int q;   /* (453) 前作から主武器が変わった武将の武器(焔刃剣・双扇・刃弩・石柱・螺旋弩・龍床几・鴛鴦鉞・飛蹴甲・峨嵋刺)= 組 1041〜1049(見込み) */
+        for (q = 0; q < 9; q++) if (wt == old9[q]) return 1041 + q; }
+    if (wt >= 0 && wt <= 76) return wt;
+    if (wt >= 83 && wt <= 91) return nw[wt - 83];
+    if (wt >= 77 && wt <= 81) return 840 + (wt - 77);   /* (451) 今作の追加武器: 三尖刀 840・火焔弓 841・連結布 842・兵法簡 843・十字戟 844 */
+    if (wt == 82) return 1040;   /* 陣杖 */
+    return -1;
+}
+static DWORD mv_fileId(int m)   /* (451) 動作の組 → LINKDATA の番号(+5D1A80 と同じ) */
+{
+    if (m >= 0x29F && m <= 0x346) return m + (m >= 0x2E4 ? 0x9617 : 0x8CAE);
+    if (m >= 0x370 && m <= 0x40F) return m + 0xCB29;
+    if (m >= 0x348 && m <= 0x40F) return m + 0x548A;
+    if (m >= 0x410 && m <= 0x4FC) return m + 0x53EA;
+    return m + 0x5533;
+}
+static int tnOn, tnMot = 869; static BYTE *tsRow; static struct { DWORD arr, st, n, mine, h; } tsArr[128]; static int tsArrN; static DWORD tsCnt4[4]; static WORD tsXLast; static XInputGetStateFn tsXg;
+static int ts_weaponOk(void)
+{
+    DWORD pt = rd_fast(g_base + A(0x9C39E4)), p1, pr, rec, wtab = rd_fast(g_base + A(0x9C3BEC)), ttab = rd_fast(g_base + A(0x9C3BF4)); int k;
+    if (!pt || (p1 = rd_fast(pt + 0x110)) >= 150 || !wtab || !ttab) return 0;
+    pr = pt + p1 * 0x280; rec = rd_fast(pr + 0xF8); if (!rec) return 0;
+    {   DWORD slot = *(volatile BYTE *)(pr + 0x240); short wid = *(volatile short *)(rec + slot * 2 + 0x34), wt; if (wid < 0 || wid >= 0x1350) return 0;
+        wt = *(volatile short *)(wtab + wid * 0x34); if (wt < 0 || wt > 0x7C) return 0;
+        if (*(volatile BYTE *)(ttab + wt * 0x18) == 1) return 0;   /* 元から転身の武器 */
+        {   int m = wt_moveset(wt); if (m < 0) return 0;
+            for (k = 0; k < mvN; k++) if (mvR[k].id == mv_fileId(m) && mvR[k].patched == 1) return 1; } }
+    return 0;
+}
+static DWORD ts_cond(DWORD obj, DWORD row, DWORD res)
+{
+    DWORD a40 = rd_fast(obj + 0x40), act = a40 ? rd_fast(a40) : 0xFFFFFFFF, arr, st, n; int j;
+    if (!tsRow) {
+        tsRow = (BYTE *)VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (tsRow) { WORD w[16] = {6, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 512, 65281, 255, 869, 0, 33023, 25700, 0, 20, 32768, 32767}; w[8] = (WORD)tnMot; memcpy(tsRow, w, 32); }
+        {   HMODULE xm = LoadLibraryA("xinput1_3.dll"); if (!xm) xm = LoadLibraryA("xinput9_1_0.dll"); if (xm) tsXg = (XInputGetStateFn)GetProcAddress(xm, "XInputGetState"); }
+    }
+    if (!tsRow) return 0xFFFFFFFF;
+    if (row == (DWORD)tsRow) {   /* mod の行: やられ中に × の押し始めなら 真 */
+        XInState xs; WORD b = 0; int edge;
+        if (tsXg && tsXg(0, &xs) == 0) b = xs.buttons;
+        edge = (b & 0x1000) && !(tsXLast & 0x1000); tsXLast = b;
+        if (!(act >= 3000 && act < 3200)) return res & ~0xFFu;
+        if (!edge) return res & ~0xFFu;
+        if (!ts_weaponOk()) { tsCnt4[2]++; return res & ~0xFFu; }
+        tsCnt4[0]++;
+        if (tsCnt4[0] <= 20) mod_log("[転身を全武器に] (442) 動作 %lu → %d", act, tnMot);
+        return res | 1;
+    }
+    if (!(act >= 3000 && act < 3200) || !a40 || IsBadWritePtr((void *)(a40 + 0x38), 8)) return 0xFFFFFFFF;   /* やられの動作の並びにだけ足す */
+    arr = rd_fast(a40 + 0x38); st = *(volatile WORD *)(a40 + 0x3C); n = *(volatile WORD *)(a40 + 0x3E);
+    for (j = 0; j < tsArrN; j++) if (tsArr[j].mine == arr) return 0xFFFFFFFF;
+    if (!arr || n > 300) return 0xFFFFFFFF;
+    g_hh = arr_hash(arr, st, n);
+    for (j = 0; j < tsArrN; j++) if (tsArr[j].arr == arr && tsArr[j].st == st && tsArr[j].n == n && tsArr[j].h == g_hh) break;
+    if (j >= tsArrN) {
+        DWORD *na;
+        if (tsArrN >= 128) { tsArrN = 0; j = 0; arrRebuild++; }
+        if (IsBadReadPtr((void *)(arr + st * 4), n * 4)) return 0xFFFFFFFF;
+        na = (DWORD *)arr_alloc((n + 1) * 4);
+        if (!na) return 0xFFFFFFFF;
+        na[0] = (DWORD)tsRow; memcpy(na + 1, (void *)(arr + st * 4), n * 4);
+        tsArr[tsArrN].arr = arr; tsArr[tsArrN].st = st; tsArr[tsArrN].n = n; tsArr[tsArrN].mine = (DWORD)na; tsArr[tsArrN].h = g_hh; tsArrN++;
+    }
+    *(volatile DWORD *)(a40 + 0x38) = tsArr[j].mine; *(volatile WORD *)(a40 + 0x3C) = 0; *(volatile WORD *)(a40 + 0x3E) = (WORD)(n + 1);
+    tsCnt4[1]++;
+    return 0xFFFFFFFF;
+}
+/* (445) [Action] DashCancel=1: 武器の分類が 無影脚(2)でない時、1P のチャージ攻撃(888〜1039)の行の並びの先頭に
+   「□ を押したら ダッシュ攻撃(652)」の行を足す(条件なし = ゲームがボタンと時間 DashFrom〜DashTo フレームを見る。無影脚の行と同じ形) */
+/* (481) 組(兵の組 [9C39E0]+0x628 + 番号 × 0x1BC)の頭の 600番の地域 → 拠点の番号(0〜19、無ければ −1) */
+static int grp_base(DWORD b0, DWORD g)
+{
+    DWORD li = rd_fast(g + 0x54), cnt = rd_fast(g + 0x168), lst = rd_fast(g + 0x160), e, area; WORD ix;
+    if (li >= cnt || !lst || IsBadReadPtr((void *)(lst + li * 2), 2)) return -1;
+    ix = *(volatile WORD *)(lst + li * 2); if (ix >= 0x258) return -1;
+    e = b0 + 0x1B7C0 + ix * 0x268; area = rd_fast(e + 0x48); if (area >= 0x80) return -1;
+    {   BYTE b = *(volatile BYTE *)(b0 + 0x816B9 + area * 0x568); return b < 0x14 ? (int)b : -1; }
+}
+static int grp_alive(DWORD b0, DWORD g)
+{
+    DWORD li = rd_fast(g + 0x54), cnt = rd_fast(g + 0x168), lst = rd_fast(g + 0x160); WORD ix;
+    if (li >= cnt || !lst || IsBadReadPtr((void *)(lst + li * 2), 2)) return 0;
+    ix = *(volatile WORD *)(lst + li * 2); if (ix >= 0x258) return 0;
+    return *(volatile int *)(b0 + 0x1B7C0 + ix * 0x268 + 0x38) > 0 && !(*(volatile BYTE *)(b0 + 0x1B7C0 + ix * 0x268 + 0x52) & 6);
+}
+void __cdecl bk_kill(DWORD baseRec, int *delta)
+{
+    DWORD b0 = rd_fast(g_base + A(0x9C39E0)), t, g; int bi, pb = -1, parmy = -1, n = 0; double m, v;
+    if (!b0 || !delta || *delta >= 0) return;
+    if (baseRec < b0 + 0xDC5BC || (baseRec - (b0 + 0xDC5BC)) % 0x2E8) return;
+    bi = (int)((baseRec - (b0 + 0xDC5BC)) / 0x2E8); if (bi >= 20) return;
+    for (t = 0; t < 0x2A; t++) { g = b0 + 0x628 + t * 0x1BC; if (rd_fast(g + 0x68) & 0x100) { parmy = (int)rd_fast(g + 0x40); pb = grp_base(b0, g); break; } }
+    if (pb != bi || parmy < 0) { bkOut++; return; }
+    if ((int)rd_fast(baseRec + 0x1E0) == parmy) return;   /* 自分の軍の拠点は対象外 */
+    for (t = 0; t < 0x2A; t++) {
+        g = b0 + 0x628 + t * 0x1BC;
+        if ((int)rd_fast(g + 0x40) != parmy || (rd_fast(g + 0x68) & 0x100) || (rd_fast(g + 0x64) & 5)) continue;
+        if (rd_fast(g + 0x50) > 0x937 || !grp_alive(b0, g)) continue;
+        if (grp_base(b0, g) == bi) n++;
+    }
+    m = bkBase + bkPer * n; if (m > bkMax) m = bkMax;
+    v = *delta * m + bkFrac[bi]; { int iv = (int)v; bkFrac[bi] = v - iv; *delta = iv; }
+    bkN++; bkAllies[n < 7 ? n : 7]++; bkLastMul100 = (int)(m * 100 + 0.5);
+}
+static BYTE *dcRow, *dcRowA[2]; static struct { DWORD arr, st, n, mine, kind, h; } dcArr[160]; static int dcArrN; static DWORD dcCnt[3], dcLastAct = 0xFFFFFFFF;
+static int pl_weaponType(void)
+{
+    DWORD pt = rd_fast(g_base + A(0x9C39E4)), p1, pr, rec, wtab = rd_fast(g_base + A(0x9C3BEC));
+    if (!pt || (p1 = rd_fast(pt + 0x110)) >= 150 || !wtab) return -1;
+    pr = pt + p1 * 0x280; rec = rd_fast(pr + 0xF8); if (!rec || IsBadReadPtr((void *)rec, 0x40)) return -1;
+    {   DWORD slot = *(volatile BYTE *)(pr + 0x240); short wid = *(volatile short *)(rec + slot * 2 + 0x34); if (wid < 0 || wid >= 0x1350) return -1;
+        return *(volatile short *)(wtab + wid * 0x34); }
+}
+/* (496) [Action] DashMotionByWeapon = 種類:動作, …(例 53:918, 65:1038)。チャージ / EX 中の □ の行き先を 武器ごとに DashMotion から変える */
+static int pl_weaponClass(void)
+{
+    DWORD pt = rd_fast(g_base + A(0x9C39E4)), p1, pr, rec, wtab = rd_fast(g_base + A(0x9C3BEC)), ttab = rd_fast(g_base + A(0x9C3BF4));
+    if (!pt || (p1 = rd_fast(pt + 0x110)) >= 150 || !wtab || !ttab) return -1;
+    pr = pt + p1 * 0x280; rec = rd_fast(pr + 0xF8); if (!rec) return -1;
+    {   DWORD slot = *(volatile BYTE *)(pr + 0x240); short wid = *(volatile short *)(rec + slot * 2 + 0x34), wt; if (wid < 0 || wid >= 0x1350) return -1;
+        wt = *(volatile short *)(wtab + wid * 0x34); if (wt < 0 || wt > 0x7C) return -1;
+        return *(volatile BYTE *)(ttab + wt * 0x18); }
+}
+/* (480) 体(キャラの物)→ その武将の武器の分類(参加者の表 [9C39E4] + 番号 × 0x280。番号 = 部隊の表で +0x7C がこの体の番号の行) */
+static int obj_weaponClass(DWORD obj)
+{
+    DWORD tbl = rd_fast(g_base + A(0x9C3A28)), units = rd_fast(g_base + A(0x9C39C8)), pt = rd_fast(g_base + A(0x9C39E4)), wtab = rd_fast(g_base + A(0x9C3BEC)), ttab = rd_fast(g_base + A(0x9C3BF4));
+    DWORD si, idx, pr, rec;
+    if (!tbl || !units || !pt || !wtab || !ttab) return -1;
+    for (si = 0; si < 0x96; si++) if (rd_fast(tbl + 0xDC + si * 4) == obj) break;
+    if (si == 0x96) return -1;
+    for (idx = 0; idx < 150; idx++) if (rd_fast(units + 0x237F8 + idx * 0xE8 + 0x7C) == si) break;
+    if (idx == 150) return -1;
+    pr = pt + idx * 0x280; rec = rd_fast(pr + 0xF8); if (!rec || IsBadReadPtr((void *)rec, 0x40)) return -1;
+    {   DWORD slot = *(volatile BYTE *)(pr + 0x240); short wid, wt; if (slot > 3) return -1; wid = *(volatile short *)(rec + slot * 2 + 0x34); if (wid < 0 || wid >= 0x1350) return -1;
+        wt = *(volatile short *)(wtab + wid * 0x34); if (wt < 0 || wt > 0x7C) return -1;
+        return *(volatile BYTE *)(ttab + wt * 0x18); }
+}
+/* (480) 空中チャージ攻撃の着地(1237 / 1238 で 行の並びに「終わったら 0 へ」(w5 = 65281・行き先 0)が有る動作)か */
+static int dc_isLanding(DWORD act, DWORD arr, DWORD st, DWORD n)
+{
+    DWORD j;
+    if (act != 1237 && act != 1238) return 0;
+    if (!arr || n > 300 || IsBadReadPtr((void *)(arr + st * 4), n * 4)) return 0;
+    for (j = 0; j < n; j++) { DWORD r = rd_fast(arr + (st + j) * 4); if (r && !IsBadReadPtr((void *)r, 32) && *(volatile WORD *)(r + 0x10) == 0 && *(volatile WORD *)(r + 0xA) == 65281) return 1; }
+    return 0;
+}
+/* (492) 並びの中に ゲームの「ボタン lpb を押すと」の行(LPA 0 / 2、行き先あり)が有るか(飛刀のチャージ中の □ の追撃・EX の連打など) */
+static int arr_hasBtn(DWORD arr, DWORD st, DWORD n, int lpb)
+{
+    DWORD q;
+    if (!arr || n > 300 || IsBadReadPtr((void *)(arr + st * 4), n * 4)) return 0;
+    for (q = 0; q < n; q++) { DWORD r = *(volatile DWORD *)(arr + (st + q) * 4); WORD w5, d;
+        if (r < 0x10000 || IsBadReadPtr((void *)r, 32)) continue;
+        w5 = *(volatile WORD *)(r + 0xA); d = *(volatile WORD *)(r + 0x10);
+        if ((w5 >> 8) == lpb && ((w5 & 0xFF) == 0 || (w5 & 0xFF) == 2) && d != 0 && d != 1185 && (*(volatile WORD *)(r + 0xC) >> 8) == 0xFF) return 1; }   /* (497) 連打(w6 = FF02 / FF03 …)も */   /* (494) 普通の押し方(w6 = FF01)だけ。どの並びにも有る 条件 193・194 → 1185(w6 = 0100)の行を数えていて 1P のダッシュ攻撃が全部止まっていた */
+    return 0;
+}
+static DWORD dcNative;
+static BYTE *dcRowL; static DWORD dcLandCnt[3];
+#define CB_GATE 8   /* (497) mod の行に付ける条件の番号(cond_probe で 体ごとに 真 / 偽 を決める) */
+static struct { DWORD obj, act; BYTE yes; } lsSt[256];
+static void dc_inject(DWORD obj, int pl)
+{
+    DWORD a40 = rd_fast(obj + 0x40), act = a40 ? rd_fast(a40) : 0xFFFFFFFF, arr, st, n, kind = 0; int j, land = 0; BYTE *row;
+    if (a40 && (act == 1237 || act == 1238) && !IsBadWritePtr((void *)(a40 + 0x38), 8)) {   /* (480) 空中チャージの着地も(無影脚の行と同じ 始め〜20 フレーム) */
+        arr = rd_fast(a40 + 0x38); st = *(volatile WORD *)(a40 + 0x3C); n = *(volatile WORD *)(a40 + 0x3E);
+        land = dc_isLanding(act, arr, st, n);
+    }
+    if (!pl && !land) return;   /* AI は 着地だけ */
+    if (!land && (!((act >= 888 && act <= 1039) || (act >= 1500 && act <= 1529)) || !a40 || IsBadWritePtr((void *)(a40 + 0x38), 8))) { dcLastAct = act; return; }   /* (446) EX 攻撃(1500〜1529)も */
+    if (land && !dcRowL) {
+        dcRowL = (BYTE *)VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (!dcRowL) return;
+        {   WORD w[16] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0, 65281, 255, 652, 0, 33023, 25700, 0, 0, 32768, 20}; w[8] = (WORD)dcMot; memcpy(dcRowL, w, 32); }
+    }
+    if (!land && !dcRow) {
+        dcRow = (BYTE *)VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (!dcRow) return;
+        {   WORD w[16] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0, 65281, 255, 652, 0, 33023, 25700, 0, 0, 32768, 32767};
+            w[8] = (WORD)dcMot; w[14] = (WORD)(dcFrom > 0 ? dcFrom : 32768); w[15] = (WORD)dcTo; memcpy(dcRow, w, 32); }
+    }
+    arr = rd_fast(a40 + 0x38); st = *(volatile WORD *)(a40 + 0x3C); n = *(volatile WORD *)(a40 + 0x3E);
+    for (j = 0; j < dcArrN; j++) if (dcArr[j].mine == arr) return;   /* もう足してある */
+    if (pl && !((act >= 888 && act <= 1039) || (act >= 1500 && act <= 1529))) dwBlock = 0;   /* (501) チャージ / EX が終わったら また足せる */
+    if (pl) { static int cls = -1; if (act != dcLastAct) { dcLastAct = act; cls = pl_weaponClass(); dwLastType = pl_weaponType(); if (cls == 2) dcCnt[2]++; } if (cls == 2 || cls < 0) return;   /* 分類は 動作が変わった時だけ調べる */
+        if (!land && arr_hasBtn(arr, st, n, 0)) { dcNative++; return; }   /* (492) その動作に元から □ の派生が有る(飛刀の追撃・EX の連打)なら ダッシュ攻撃の行を足さない。
+            (493) 492 は この行を if (pl) {…} と else の間に入れてしまい、1P が AI の着地の道(ボタン無しのダッシュ)に入って EX の代わりにダッシュ攻撃が出ていた */
+    }
+    else {   /* (480) AI: 体ごとに 動作が変わった時だけ 分類を調べる */
+        static DWORD cObj[64], cAct[64]; static int cCls[64]; DWORD h = (obj >> 4) & 63;
+        if (cObj[h] != obj || cAct[h] != act) {   /* (487) AI の武器の分類は 読めなかった(-1)ので、着地の並びに 無影脚(□ → 867)の行が有るかで決める */
+            DWORD q; int has = 0;
+            for (q = 0; q < n && q < 300; q++) { DWORD r = rd_fast(arr + (st + q) * 4); if (r && !IsBadReadPtr((void *)r, 32) && *(volatile WORD *)(r + 0x10) == 867) { has = 1; break; } }
+            cObj[h] = obj; cAct[h] = act; cCls[h] = has ? 2 : 0;
+        }
+        if (cCls[h] < 0) return;
+        if (cCls[h] == 2) dcLandCnt[2]++;
+        kind = 0;
+        if (lsPct > 0) {   /* (483) AiLandAttack %: 着地ごとに決め、当たりなら ボタン無しの行(w5 = 0xFF00)で 8〜20 フレームに 無影脚(無影脚の武器)/ ダッシュ攻撃 */
+            /* (497) 動作の並びは 同じ武器の人で共有されるので、行は いつも足し(条件 CB_GATE 付き)、出すかは 体ごとに cond_probe で決める */
+            DWORD hh = (obj >> 4) & 255;
+            if (lsSt[hh].obj != obj || lsSt[hh].act != act) { lsSt[hh].obj = obj; lsSt[hh].act = act; lsSt[hh].yes = (int)(rand() % 100) < lsPct; if (lsSt[hh].yes) lsPressN++; }
+            kind = cCls[h] == 2 ? 2 : 1;
+        }
+        if (!kind && cCls[h] == 2) return;
+        if (kind && !dcRowA[kind - 1]) {
+            WORD w[16] = {CB_GATE, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFF00, 0xFFFF, 255, 652, 0, 33023, 25700, 0, 0, 8, 20};
+            BYTE *p = (BYTE *)VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE); if (!p) return;
+            w[8] = (WORD)(kind == 2 ? 867 : dcMot); memcpy(p, w, 32); dcRowA[kind - 1] = p;
+        }
+    }
+    row = kind ? dcRowA[kind - 1] : land ? dcRowL : dcRow;
+    if (pl && !land && dwN) {   /* (496) 武器ごとの行き先 */
+        int q; for (q = 0; q < dwN; q++) if (dwType[q] == dwLastType) break;
+        if (q < dwN && (DWORD)dwMot[q] == act) { dwBlock = 1; return; }   /* (500) 行き先の動作の中には足さない
+            (501) 行き先に 1 回移ったら チャージ / EX が続く間は 足さない(952 → △ → 951 → □ → 952 … と 回っていた) */
+        if (q < dwN && dwBlock) return;
+        if (q < dwN) {
+            if (!dwRow[q]) { dwRow[q] = (BYTE *)arr_alloc(32); if (dwRow[q]) { memcpy(dwRow[q], dcRow, 32); *(WORD *)(dwRow[q] + 0x10) = (WORD)dwMot[q]; } }
+            if (dwRow[q]) { row = dwRow[q]; kind = 100 + q; dwUsed++; }
+        }
+    }
+    if (!arr || n > 300) return;
+    g_hh = arr_hash(arr, st, n);
+    for (j = 0; j < dcArrN; j++) if (dcArr[j].arr == arr && dcArr[j].st == st && dcArr[j].n == n && dcArr[j].kind == kind && dcArr[j].h == g_hh) break;
+    if (j >= dcArrN) {
+        DWORD *na;
+        if (dcArrN >= 160) { dcArrN = 0; j = 0; arrRebuild++; }
+        if (IsBadReadPtr((void *)(arr + st * 4), n * 4)) return;
+        na = (DWORD *)arr_alloc((n + 1) * 4);
+        if (!na) return;
+        na[0] = (DWORD)row; memcpy(na + 1, (void *)(arr + st * 4), n * 4);
+        dcArr[dcArrN].arr = arr; dcArr[dcArrN].st = st; dcArr[dcArrN].n = n; dcArr[dcArrN].mine = (DWORD)na; dcArr[dcArrN].kind = kind; dcArr[dcArrN].h = g_hh; dcArrN++;
+    }
+    *(volatile DWORD *)(a40 + 0x38) = dcArr[j].mine; *(volatile WORD *)(a40 + 0x3C) = 0; *(volatile WORD *)(a40 + 0x3E) = (WORD)(n + 1);
+    if (land) dcLandCnt[pl ? 0 : 1]++; else dcCnt[0]++;
+}
+/* (490) [AICombo] AI の武将のコンボを増やす: 動作に入った時に 確率で決め、その動作の行の並びの中の ボタンの行を
+   「ボタン無し」(w5 = 0xFF00、w6 = 0xFFFF)に写した行を 並びの先頭に足す(条件・受け付けのフレームはゲームの行のまま。始めからの行は 遅らせる)。
+   通常攻撃の中: △ の行(LPB 1、行き先 888〜1039 = チャージ攻撃)= ChargePct。無双の行(LPB 3)= MusouPct。
+   チャージ攻撃(888〜1039)の中: □ の行(無影脚)か mod のダッシュ攻撃の行 = DashPct、△ の行で行き先 1500〜1529(EX 攻撃)= ExPct、無双の行 = MusouPct。
+   覚醒(LPB 4・条件 74 の行)= AwakenPct(既定 0、試し) */
+static DWORD cbCnt[6], cbArrN, cbSkipFull, cbLeak, cbTsDead, cbFace; extern DWORD fsReq[150];
+static struct { DWORD arr, st, n, mask, mine, tot, h; } cbArr[512];
+/* (501) 参加者の番号 → 600 番の行の HP(千分率 +0x38)が 0 か */
+static int ob_dead600(DWORD b0, DWORD ui)
+{
+    DWORD link; if (ui >= 150) return 0;
+    link = rd_fast(b0 + 0x75B80 + ui * 0x38 + 8); if (link >= 600) return 0;
+    return (int)rd_fast(b0 + 0x1B7C0 + link * 0x268 + 0x38) <= 0;
+}
+/* (501) 体 → 参加者の番号(無ければ 150) */
+static DWORD body_ui(DWORD body)
+{
+    static DWORD cB[32], cU[32]; DWORD h = (body >> 4) & 31, tbl, units, si, idx;
+    if (cB[h] == body) return cU[h];
+    tbl = rd_fast(g_base + A(0x9C3A28)); units = rd_fast(g_base + A(0x9C39C8));
+    cB[h] = body; cU[h] = 150;
+    if (!tbl || !units) return 150;
+    for (si = 0; si < 0x96; si++) if (rd_fast(tbl + 0xDC + si * 4) == body) break;
+    if (si == 0x96) return 150;
+    for (idx = 0; idx < 150; idx++) if (rd_fast(units + 0x237F8 + idx * 0xE8 + 0x7C) == si) break;
+    cU[h] = idx; return idx;
+}
+static DWORD ts101Dead;
+
+/* (504) [Debug] TurnProbe=1: AI の武将の体の向き(actor +0x44)が 0.12 秒以内に 50 度より大きく変わったら、ガードの動作の後 3 秒以内なら その時の様子を mod_log に(最初の 300 回) */
+static DWORD tpN, tpAll;
+static DWORD tpT[150], tpAct[150], tpGuardT[150], tpPrevAct[150], tpActT[150]; static float tpYaw[150];
+static void tp_probe(DWORD obj, DWORD o8, DWORD f)
+{
+    DWORD body = rd_fast(o8 + 0xC), ui, a40, act, actor, now = GetTickCount(), units, u, t, b0;
+    float yaw, d;
+    if (f & 3 || !body) return;
+    ui = body_ui(body); if (ui >= 150) return;
+    if (tpT[ui] == now) return;
+    a40 = rd_fast(obj + 0x40); act = a40 ? rd_fast(a40) : 0xFFFFFFFF;
+    actor = rd_fast(obj + 0x30); if (!actor) actor = rd_fast(obj + 0x10);
+    if (!actor || IsBadReadPtr((void *)(actor + 0x44), 4)) return;
+    yaw = *(volatile float *)(actor + 0x44);
+    if (!(yaw > -100.0f && yaw < 100.0f)) return;
+    if ((act >= 10 && act <= 20) || act == 97) tpGuardT[ui] = now;
+    if (act != tpAct[ui]) { tpPrevAct[ui] = tpAct[ui]; tpAct[ui] = act; tpActT[ui] = now; }
+    d = wrap_pi(yaw - tpYaw[ui]);
+    if (tpT[ui] && now - tpT[ui] <= 120 && (d > 0.87f || d < -0.87f) && ((tpGuardT[ui] && now - tpGuardT[ui] < 3000) || (act >= 400 && act < 3000))) {
+        b0 = rd_fast(g_base + A(0x9C39E0)); units = rd_fast(g_base + A(0x9C39C8));
+        tpAll++;
+        if (b0 && units && near_isOfficerC(b0, ui) && tpN < 300) {
+            DWORD tbl = rd_fast(g_base + A(0x9C3A28)), ti = 0xFFFF, to; float ta = 99.0f, dist = -1.0f;
+            u = units + 0x237F8 + ui * 0xE8; t = rd_fast(u + 0x90);
+            if (t >= units + 0x237F8 && t < units + 0x237F8 + 150 * 0xE8) {
+                ti = (t - units - 0x237F8) / 0xE8;
+                { float dx = *(volatile float *)(t + 0x34) - *(volatile float *)(u + 0x34), dz = *(volatile float *)(t + 0x3C) - *(volatile float *)(u + 0x3C); dist = sqrtf(dx * dx + dz * dz); }
+                to = tbl ? rd_fast(tbl + 0xDC + rd_fast(t + 0x7C) * 4) : 0;
+                if (to && rd_fast(t + 0x7C) < 0x96) { ta = face_angle_call(g_base + A(0x632840), to, body); if (ta > -100.0f && ta < 100.0f) ta = wrap_pi(yaw - ta) * 57.29578f; else ta = 99.0f; }
+            }
+            tpN++;
+            mod_log("[向きの調べ] (504) 武将 %lu: 向き %.0f 度 回った(%lu ミリ秒で)、今 相手から %.0f 度 ずれ。動作 %ld → %lu(%lu ミリ秒前)、ガードの動作から %lu ミリ秒。"
+                    "相手 %lu 距離 %.0f、AI の行動 %02lX、ボタン %08lX。歩かせ: 理由 %u 角度 %.0f 残り %ld ミリ秒。無双を避ける %ld(種類 %lu)、ReactGuard %ld、ガードの後 %u、ガードし続け %ld、ガードしたまま %lu、迂回 %lu(%.0f)、mod が向けた %ld ミリ秒前(%.0f 度)",
+                    ui, d * 57.29578f, now - tpT[ui], ta, (long)tpPrevAct[ui], act, now - tpActT[ui], now - tpGuardT[ui],
+                    ti, dist, rd_fast(u + 0x88) & 0xFF, tpLo[ui],
+                    fd_src[ui], fd_off[ui] * 57.29578f, fd_until[ui] ? (long)(fd_until[ui] - now) : -1L,
+                    hz_until[ui] ? (long)(hz_until[ui] - now) : -1L, hz_kind[ui], rg_until[ui] ? (long)(rg_until[ui] - now) : -1L, rf_kind[ui],
+                    gx_until[ui] ? (long)(gx_until[ui] - now) : -1L, gm_guard[ui], us_detour[ui], us_add[ui] * 57.29578f,
+                    tpFaceT[ui] ? (long)(now - tpFaceT[ui]) : -1L, tpFaceD[ui] * 57.29578f);
+        }
+    }
+    tpYaw[ui] = yaw; tpT[ui] = now;
+}
+static DWORD cbLastUi;
+static int cb_isOfficerObj(DWORD obj)
+{
+    DWORD tbl = rd_fast(g_base + A(0x9C3A28)), units = rd_fast(g_base + A(0x9C39C8)), b0 = rd_fast(g_base + A(0x9C39E0)), si, idx;
+    if (!tbl || !units || !b0) return 0;
+    for (si = 0; si < 0x96; si++) if (rd_fast(tbl + 0xDC + si * 4) == obj) break;
+    if (si == 0x96) return 0;
+    for (idx = 0; idx < 150; idx++) if (rd_fast(units + 0x237F8 + idx * 0xE8 + 0x7C) == si) break;
+    if (idx == 150) return 0;
+    cbLastUi = idx;
+    return near_isOfficerC(b0, idx);
+}
+/* 行の種類: 1 = △ → チャージ、2 = 無双、3 = □ → 無影脚(867/868)、4 = △ → EX、5 = 覚醒。0 = 対象外 */
+static int cb_rowKind(DWORD r, int inCharge)
+{
+    WORD w5, dst, c0; BYTE lpa, lpb;
+    if (!r || IsBadReadPtr((void *)r, 32)) return 0;
+    w5 = *(volatile WORD *)(r + 0xA); dst = *(volatile WORD *)(r + 0x10); c0 = *(volatile WORD *)r;
+    lpa = (BYTE)w5; lpb = (BYTE)(w5 >> 8);
+    if (lpa != 0 && lpa != 2) return 0;
+    if (lpb == 1 && !inCharge && dst >= 888 && dst <= 1039) return 1;
+    if (lpb == 3 && dst == 1640) return 5;   /* (491) 1640 = 覚醒無双(ユーザー: 357E で AI に出させると 時々落ちる)→ AwakenPct の方へ */
+    if (lpb == 3) return 2;
+    if (lpb == 0 && inCharge && (dst == 867 || dst == 868)) return 3;
+    if (lpb == 1 && inCharge && dst >= 1500 && dst <= 1529) return 4;
+    if (lpb == 4 && c0 == 74) return 5;
+    if (lpb == 2 && inCharge == 2 && (dst == 867 || (tnMot > 0 && dst == (WORD)tnMot))) return 6;   /* (492) やられの中の × → 転身 */
+    return 0;
+}
+static BYTE *cbPool; static DWORD cbPoolN; static BYTE cbPoolKind[8192];
+typedef struct { DWORD obj, act; BYTE step, cstep, mask, fired, wk; DWORD ui; } CbSt;   /* wk: 1 = 無影脚の武器、2 = それ以外(チャージの並びで分かった)、0 = まだ */
+static CbSt cbSt[256];
+static int cb_inPool(DWORD r) { return cbPool && r >= (DWORD)cbPool && r < (DWORD)cbPool + cbPoolN * 32; }
+/* (497) 並びの写しは (並び, 中身) ごとに 1 つ。足せる行を全部(種類ごと)入れ、行に 条件 CB_GATE を付ける。出すかは cb_gate で 体ごとに */
+static DWORD cb_build(DWORD arr, DWORD st, DWORD n, int inCharge, DWORD *tot)
+{
+    DWORD j, k, *na; int nr = 0; DWORD idx[24]; int kinds[24];
+    g_hh = arr_hash(arr, st, n);
+    for (j = 0; j < cbArrN; j++) if (cbArr[j].arr == arr && cbArr[j].st == st && cbArr[j].n == n && cbArr[j].h == g_hh) { *tot = cbArr[j].tot; return cbArr[j].mine; }
+    if (!cbPool) { cbPool = (BYTE *)arr_alloc(8192 * 32); if (!cbPool) return 0; }
+    for (k = 0; k < n && nr < 20; k++) { int kd = cb_rowKind(rd_fast(arr + (st + k) * 4), inCharge); if (kd) { idx[nr] = k; kinds[nr] = kd; nr++; } }
+    if (inCharge == 1 && !arr_hasBtn(arr, st, n, 0)) { idx[nr] = 0xFFFFFFFF; kinds[nr] = 3; nr++; }   /* 無影脚の無い武器: ダッシュ攻撃の行 */
+    if (inCharge == 2 && nr < 20) { idx[nr] = 0xFFFFFFFE; kinds[nr] = 6; nr++; }   /* (498) やられの中の転身の行(条件なし、行き先 Tenshin / 867) */
+    if (!nr) return 0;
+    if (cbPoolN + nr > 8192) { cbPoolN = 0; cbSkipFull++; }
+    na = (DWORD *)arr_alloc((n + nr) * 4); if (!na) return 0;
+    for (k = 0; k < (DWORD)nr; k++) {
+        BYTE *q = cbPool + (cbPoolN + k) * 32; WORD *w = (WORD *)q; int s2, kd = kinds[k];
+        if (idx[k] == 0xFFFFFFFF) { WORD d[16] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFF00, 0xFFFF, 255, 652, 0, 33023, 25700, 0, 0, 20, 32767}; d[8] = (WORD)dcMot; memcpy(q, d, 32); }
+        else if (idx[k] == 0xFFFFFFFE) { WORD d[16] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFF00, 0xFFFF, 255, 867, 0, 33023, 25700, 0, 20, 32768, 32767}; d[8] = (WORD)(tnMot > 0 ? tnMot : 867); d[14] = (WORD)cbTsDelay; memcpy(q, d, 32); }
+        else memcpy(q, (void *)rd_fast(arr + (st + idx[k]) * 4), 32);
+        w[5] = 0xFF00; w[6] = 0xFFFF;
+        if (kd == 6) { int q2, q3 = 0; WORD keep[5]; for (q2 = 0; q2 < 5; q2++) if (w[q2] != 101 && w[q2] != 6 && w[q2] != 198 && w[q2] != 0xFFFF) keep[q3++] = w[q2]; for (q2 = 0; q2 < 5; q2++) w[q2] = q2 < q3 ? keep[q2] : 0xFFFF; }   /* (498) 1P の転身の天稟(101)・着地の時だけ(6・198)は外す: やられている途中でも */
+        if (w[14] == 32768) { w[14] = (WORD)(kd == 6 ? cbTsDelay : cbDelay); if (w[15] != 32767 && w[15] <= w[14]) w[14] = (WORD)(w[15] > 4 ? w[15] - 4 : 0); }   /* (500) 転身は TenshinDelay(よろけは短いので)*/
+        for (s2 = 0; s2 < 5; s2++) if (w[s2] == 0xFFFF) { w[s2] = CB_GATE; break; }
+        if (s2 == 5) { w[0] = CB_GATE; }   /* 条件の空きが無い: 1 つ目を 門に(その行の条件が 1 つ減る) */
+        cbPoolKind[cbPoolN + k] = (BYTE)kd; na[k] = (DWORD)q;
+    }
+    cbPoolN += nr;
+    memcpy(na + nr, (void *)(arr + st * 4), n * 4);
+    if (cbArrN >= 512) { cbArrN = 0; cbSkipFull++; }
+    cbArr[cbArrN].arr = arr; cbArr[cbArrN].st = st; cbArr[cbArrN].n = n; cbArr[cbArrN].tot = n + nr; cbArr[cbArrN].mask = 0; cbArr[cbArrN].mine = (DWORD)na; cbArr[cbArrN].h = g_hh; cbArrN++;
+    *tot = n + nr; return (DWORD)na;
+}
+static void cb_inject(DWORD obj, DWORD body)
+{
+    DWORD a40 = rd_fast(obj + 0x40), act, arr, st, n, j, mine, tot = 0;
+    CbSt *s = &cbSt[(obj >> 4) & 255];
+    int inCharge, isNormal, isHit, step; BYTE mask = 0; const int *p;
+    if (!a40 || IsBadWritePtr((void *)(a40 + 0x38), 8)) return;
+    act = rd_fast(a40);
+    if (s->obj == obj && s->act == act) return;   /* 動作ごとに 1 回 */
+    {   DWORD pa = s->obj == obj ? s->act : 0xFFFFFFFF;
+        if (s->obj == obj && s->ui < 150 && (pa == 867 || (tnMot > 0 && pa == (DWORD)tnMot)) && s->wk == 2) { fsReq[s->ui] = 1; cbFace++; }   /* (502) 転身の後の動作で 相手の方へ向ける(転身で回り込んだ後 違う方向に攻撃していた) */
+        int prevAtk = (pa >= 464 && pa <= 651) || (pa >= 888 && pa <= 1039) || (pa >= 1500 && pa <= 1529);
+        isNormal = act >= 464 && act <= 651;
+        inCharge = (act >= 888 && act <= 1039) || (act >= 1500 && act <= 1529);
+        isHit = (act >= 3000 && act < 3200) || (act >= 67 && act <= 74) || act == 84;   /* (499) 通常のやられ(よろけ 67〜74・鍔迫り合いの負け 84)も。行は 門で AI ごとなので 歩きには出ない */
+        if (s->obj != obj) { s->step = 0; s->cstep = 0; s->wk = 0; }
+        if (isNormal) s->step = (BYTE)(prevAtk && s->step < 250 ? s->step + 1 : 1);
+        else if (inCharge) { if (!((pa >= 888 && pa <= 1039) || (pa >= 1500 && pa <= 1529))) s->cstep = s->step; }   /* チャージに入った段 */
+        else s->step = 0;
+    }
+    s->obj = obj; s->act = act; s->mask = 0; s->fired = 0;
+    if (!isNormal && !inCharge && !isHit) return;
+    if (inCharge && (act >= 888 && act <= 1039) && !s->wk) {   /* (498) 武器の分類: チャージの並びに □ → 867 / 868 が有れば 無影脚の武器 */
+        DWORD a = rd_fast(a40 + 0x38), b = *(volatile WORD *)(a40 + 0x3C), m = *(volatile WORD *)(a40 + 0x3E), q; int mk = 0;
+        if (a && m <= 300 && !IsBadReadPtr((void *)(a + b * 4), m * 4)) for (q = 0; q < m; q++) { DWORD r = rd_fast(a + (b + q) * 4); if (r && !cb_inPool(r) && !IsBadReadPtr((void *)r, 32) && (*(volatile WORD *)(r + 0xA) >> 8) == 0 && (*(volatile WORD *)(r + 0x10) == 867 || *(volatile WORD *)(r + 0x10) == 868)) { mk = 1; break; } }
+        s->wk = mk ? 1 : 2;
+    }
+    {   DWORD pt = rd_fast(g_base + A(0x9C39E4)), tbl = rd_fast(g_base + A(0x9C3A28)), un = rd_fast(g_base + A(0x9C39C8)), p1;   /* プレイヤーの体は 除く */
+        if (pt && tbl && un && (p1 = rd_fast(pt + 0x110)) < 150) { DWORD si = rd_fast(un + 0x237F8 + p1 * 0xE8 + 0x7C); if (si < 0x96 && rd_fast(tbl + 0xDC + si * 4) == body) return; } }
+    if (!cb_isOfficerObj(body)) return;
+    s->ui = cbLastUi;
+    step = isNormal ? s->step : s->cstep;
+    p = cbStepP[step > 7 ? 7 : step];
+    if (isHit && !s->wk) {   /* (498) やられの並びに 条件 101(転身の天稟)付きの → 867 の行が有れば 転身の武器 */
+        DWORD a = rd_fast(a40 + 0x38), b = *(volatile WORD *)(a40 + 0x3C), m = *(volatile WORD *)(a40 + 0x3E), q; int q2;
+        if (a && m <= 300 && !IsBadReadPtr((void *)(a + b * 4), m * 4)) for (q = 0; q < m && !s->wk; q++) { DWORD r = rd_fast(a + (b + q) * 4);
+            if (r && !cb_inPool(r) && !IsBadReadPtr((void *)r, 32) && *(volatile WORD *)(r + 0x10) == 867) for (q2 = 0; q2 < 5; q2++) if (*(volatile WORD *)(r + q2 * 2) == 101) { s->wk = 2; break; } }
+    }
+    if (isHit) { if (cbTenshin > 0 && s->wk == 2 && (int)(rand() % 100) < cbTenshin) mask |= 1 << 6; }   /* (498) 無影脚の武器(867 = 無影脚)と まだ分からない武将は 出さない */
+    else if (isNormal) {
+        if ((int)(rand() % 100) < p[0]) mask |= 1 << 1;
+        if ((int)(rand() % 100) < p[3]) mask |= 1 << 2;
+        if ((int)(rand() % 100) < p[4]) mask |= 1 << 5;
+    } else {
+        if ((int)(rand() % 100) < p[1]) mask |= 1 << 3;
+        if ((int)(rand() % 100) < p[2]) mask |= 1 << 4;   /* (498) EX(△ → 1500〜1529)は 段ごと */
+        if ((int)(rand() % 100) < p[3]) mask |= 1 << 2;
+        if ((int)(rand() % 100) < p[4]) mask |= 1 << 5;
+    }
+    s->mask = mask;
+    if (!mask) return;
+    arr = rd_fast(a40 + 0x38); st = *(volatile WORD *)(a40 + 0x3C); n = *(volatile WORD *)(a40 + 0x3E);
+    for (j = 0; j < cbArrN; j++) if (cbArr[j].mine == arr) return;   /* もう足してある(同じ武器の人と共有) */
+    for (j = 0; j < (DWORD)dcArrN; j++) if (dcArr[j].mine == arr) return;
+    if (!arr || n == 0 || n > 300 || IsBadReadPtr((void *)(arr + st * 4), n * 4)) return;
+    mine = cb_build(arr, st, n, isHit ? 2 : inCharge ? 1 : 0, &tot);
+    if (!mine) return;
+    *(volatile DWORD *)(a40 + 0x38) = mine; *(volatile WORD *)(a40 + 0x3C) = 0; *(volatile WORD *)(a40 + 0x3E) = (WORD)tot;
+}
+/* (497) 門の条件: mod の行(cbPool の行 / AI の着地の行)なら 体ごとに決めた値。1P・2P は 偽 */
+static int cb_gate(DWORD obj, DWORD f, DWORD row, int *out)
+{
+    if (cb_inPool(row)) {
+        CbSt *s = &cbSt[(obj >> 4) & 255]; DWORD a40, act; int k = cbPoolKind[(row - (DWORD)cbPool) / 32];
+        if (f & 3) { *out = 0; return 1; }
+        a40 = rd_fast(obj + 0x40); act = a40 ? rd_fast(a40) : 0xFFFFFFFF;
+        *out = s->obj == obj && s->act == act && (s->mask & (1 << k));
+        if (*out && k == 6) {   /* (500) HP が 0 なら 転身しない(死んでも 転身し続けて 消えなかった) */
+            DWORD b0 = rd_fast(g_base + A(0x9C39E0));
+            if (!b0 || s->ui >= 150 || part_dead(b0, s->ui) || ob_dead600(b0, s->ui)) { *out = 0; cbTsDead++; }   /* (501) HP 1 のまま残る体・600 番の行の HP も見る */
+        }
+        if (*out && !(s->fired & (1 << k))) { s->fired |= (BYTE)(1 << k); if (k >= 1 && k <= 6) cbCnt[k - 1]++; if (s->ui < 150) { fsReq[s->ui] = 1; cbFace++; } }   /* (502) 足した技を出す時 相手の方へ 1 回向ける */
+        return 1;
+    }
+    if ((dcRowA[0] && row == (DWORD)dcRowA[0]) || (dcRowA[1] && row == (DWORD)dcRowA[1])) {
+        DWORD hh = (obj >> 4) & 255, a40 = rd_fast(obj + 0x40), act = a40 ? rd_fast(a40) : 0xFFFFFFFF;
+        *out = !(f & 3) && lsSt[hh].obj == obj && lsSt[hh].act == act && lsSt[hh].yes;
+        return 1;
+    }
+    return 0;
+}
+/* (492) [Action] JumpAttackKeiko=1: 軽功の武器で ジャンプ攻撃(683〜689)の並びに 空中の軽功(× → 111)の行が無ければ足す(撃剣 など。1P のみ) */
+static BYTE jkRow[32]; static DWORD jkCnt, jkArrN; static struct { DWORD arr, st, n, mine, h; } jkArr[64];
+static void jk_inject(DWORD obj)
+{
+    static DWORD lastAct = 0xFFFFFFFF; static int cls = -1;
+    DWORD a40 = rd_fast(obj + 0x40), act, arr, st, n, j, q;
+    if (!a40 || IsBadWritePtr((void *)(a40 + 0x38), 8)) return;
+    act = rd_fast(a40);
+    if (act < 683 || act > 689) { lastAct = act; return; }
+    if (act != lastAct) { lastAct = act; cls = pl_weaponClass(); }
+    if (cls != 0) return;
+    arr = rd_fast(a40 + 0x38); st = *(volatile WORD *)(a40 + 0x3C); n = *(volatile WORD *)(a40 + 0x3E);
+    for (j = 0; j < jkArrN; j++) if (jkArr[j].mine == arr) return;
+    if (!arr || n == 0 || n > 300 || IsBadReadPtr((void *)(arr + st * 4), n * 4)) return;
+    for (q = 0; q < n; q++) { DWORD r = rd_fast(arr + (st + q) * 4); if (r && !IsBadReadPtr((void *)r, 32) && *(volatile WORD *)(r + 0x10) == 111) return; }   /* もう有る */
+    if (!jkRow[0]) { WORD w[16] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 512, 65281, 255, 111, 0, 33023, 0, 2050, 0, 6, 32767}; memcpy(jkRow, w, 32); }
+    g_hh = arr_hash(arr, st, n);
+    for (j = 0; j < jkArrN; j++) if (jkArr[j].arr == arr && jkArr[j].st == st && jkArr[j].n == n && jkArr[j].h == g_hh) break;
+    if (j >= jkArrN) {
+        DWORD *na;
+        if (jkArrN >= 64) { jkArrN = 0; j = 0; }
+        na = (DWORD *)arr_alloc((n + 1) * 4); if (!na) return;
+        na[0] = (DWORD)jkRow; memcpy(na + 1, (void *)(arr + st * 4), n * 4);
+        jkArr[jkArrN].arr = arr; jkArr[jkArrN].st = st; jkArr[jkArrN].n = n; jkArr[jkArrN].mine = (DWORD)na; jkArr[jkArrN].h = g_hh; jkArrN++;
+    }
+    *(volatile DWORD *)(a40 + 0x38) = jkArr[j].mine; *(volatile WORD *)(a40 + 0x3C) = 0; *(volatile WORD *)(a40 + 0x3E) = (WORD)(n + 1);
+    jkCnt++;
+}
 DWORD __cdecl cond_probe(DWORD obj, DWORD id, DWORD res, DWORD row)
 {
     DWORD o8, f, o40, sp, s0, s1;
@@ -11764,6 +15364,41 @@ DWORD __cdecl cond_probe(DWORD obj, DWORD id, DWORD res, DWORD row)
     if (id >= 0x106) return res;
     o8 = rd_fast(obj + 0x8);
     f = o8 ? rd_fast(o8 + 0x18) : 0;
+    if (id == 101 && o8) {   /* (501) 転身の天稟の条件: 倒れている(HP 0)なら 偽(元々のバグ: 死んでも転身し続けて 消えない・ダウンしない。敵も 1P も) */
+        DWORD bdx = rd_fast(o8 + 0xC), b0x = rd_fast(g_base + A(0x9C39E0)), ui = bdx ? body_ui(bdx) : 150;
+        if (b0x && ui < 150 && (part_dead(b0x, ui) || ob_dead600(b0x, ui))) { ts101Dead++; return res & ~0xFFu; }
+    }
+    if (id == CB_GATE && row >= 0x10000 && (cbOn || lsPct > 0)) { int g; if (cb_gate(obj, f, row, &g)) return (res & ~0xFFu) | (DWORD)g; }   /* (497) */
+    if (dcOn && o8 && (f & 1)) dc_inject(obj, 1);   /* (445) */
+    else if (dcOn && dcLandAI && o8 && !(f & 3)) { DWORD bd2 = rd_fast(o8 + 0xC); if (bd2 && body_is_char(bd2)) dc_inject(obj, 0); }   /* (480) AI の 空中チャージの着地 */
+    if (jkOn && o8 && (f & 1)) jk_inject(obj);   /* (492) */
+    if (cbOn && o8 && !(f & 3)) { DWORD bd3 = rd_fast(o8 + 0xC); if (bd3 && body_is_char(bd3)) cb_inject(obj, bd3); }   /* (490) AI のコンボ */
+    if (tnOn && tnMot == 867 && o8 && (f & 1)) {   /* (447) 転身を 867 として足した武器: やられの並びのゲームの行(198・101・6 → 867)の 101(転身の天稟・装備)を真に = 元の転身と同じ出し方 */
+        DWORD a40t = rd_fast(obj + 0x40), actt = a40t ? rd_fast(a40t) : 0xFFFFFFFF;
+        if (row >= 0x10000 && ((actt >= 3000 && actt < 3200) || (actt >= 67 && actt <= 74) || actt == 84) && *(volatile WORD *)(row + 0x10) == 867) {   /* (452) よろけ 67〜74・鍔迫り合いの負け 84 の mod の行(条件 101)も */
+            static DWORD lg[64][2]; static int lgN; int q, seen = 0;
+            for (q = 0; q < lgN; q++) if (lg[q][0] == row && lg[q][1] == id) seen = 1;
+            if (!seen && lgN < 64) { lg[lgN][0] = row; lg[lgN][1] = id; lgN++;
+                mod_log("[転身を全武器に] (447) やられ %lu の行 %08lX 条件 %lu = %lu(行 %u %u %u %u %u / %u %u %u → %u / %u %u %u %u %u %u %u)", actt, row, id, res & 0xFF,
+                        ((WORD *)row)[0], ((WORD *)row)[1], ((WORD *)row)[2], ((WORD *)row)[3], ((WORD *)row)[4], ((WORD *)row)[5], ((WORD *)row)[6], ((WORD *)row)[7], ((WORD *)row)[8],
+                        ((WORD *)row)[9], ((WORD *)row)[10], ((WORD *)row)[11], ((WORD *)row)[12], ((WORD *)row)[13], ((WORD *)row)[14], ((WORD *)row)[15]); }
+            if (id == 101 && !(res & 0xFF)) { static DWORD lastT; static int okW; DWORD nt = GetTickCount(); if (nt - lastT > 500) { okW = ts_weaponOk(); lastT = nt; } if (okW) { tsCnt4[0]++; return res | 1; } }
+        }
+    }
+    else if (tnOn && o8 && (f & 1)) { DWORD r2 = ts_cond(obj, row, res); if (r2 != 0xFFFFFFFF) return r2; }   /* (442) 転身を全武器に */
+    if (stOn && o8) {   /* (429) ステップ回避 */
+        if (stRow && row == (DWORD)stRow) return st_cond(obj, f, res);
+        if ((f & 1) && stHoldM != 0xFFFF && (res & 0xFF)) {   /* (432) ステップの動作を HoldMs の間 続ける */
+            DWORD a40h = rd_fast(obj + 0x40), acth = a40h ? rd_fast(a40h) : 0xFFFFFFFF;
+            if (GetTickCount() - stHoldT > (DWORD)stHoldMs) stHoldM = 0xFFFF;
+            else if (acth == stHoldM && row >= 0x10000 && *(volatile WORD *)(row + 0x10) != stHoldM) { stHoldCnt++; return res & ~0xFFu; }
+        }
+        if ((f & 1) && stNH) {   /* (434) ステップの動作が終わるまで 当たりを無くす */
+            DWORD a40n = rd_fast(obj + 0x40), actn = a40n ? rd_fast(a40n) : 0xFFFFFFFF;
+            if (actn == stNHM) stNHSeen = 1; else if (stNHSeen || GetTickCount() - stNHT > 300) { stNH = 0; stNoHitOn = 0; }
+        }
+        if (f & 1) { stPlObj = obj; plActNow = rd_fast(obj + 0x40) ? rd_fast(rd_fast(obj + 0x40)) : plActNow; st_inject(obj); }   /* (430) いつも先頭に足しておく(押した時に すぐ出るように。前は 押してから足したので 2 回押しが要った) */
+    }
     if (ukAddN && o8 && row >= 0x10000 && row < 0x7FFF0000) uk_addStep(obj, f, id, row);   /* (389) AI にも 受身の行を足す(AirEscapeSeconds が使う) */
     if (mbMode && o8 && (res & 0xFF) && (mbMode == 1 || (mbMode == 2 && !(f & 3)) || (mbMode == 3 && (f & 3)))) {   /* (363) 無双1 だけ: 条件 104(R1 + 無双2 が有る)・103(空中無双が有る)を偽に = 汎用武将と同じ */
         int k;
@@ -11774,6 +15409,8 @@ DWORD __cdecl cond_probe(DWORD obj, DWORD id, DWORD res, DWORD row)
         if (f & 1) {
             DWORD a40 = rd_fast(obj + 0x40), act = a40 ? rd_fast(a40) : 0xFFFFFFFF;
             if (act != mhLastPl) { if (swPadT && GetTickCount() - swPadT < 800) mh_add(mhPl, act); mhLastPl = act; }
+            if (spProbe) sp_probe(obj, a40, act, mot, id, res, row);   /* (427) */
+            if (mdOn) md_probe(obj, a40, act);   /* (438) */
             if (mpProbe) {   /* (360) */
                 if ((res & 0xFF) && mot != act) { int k; mpRow = row; for (k = 0; k < 16; k++) mpRowW[k] = *(volatile WORD *)(row + k * 2); }
                 if (act != mpLastAct) {
@@ -11819,12 +15456,18 @@ DWORD __cdecl cond_probe(DWORD obj, DWORD id, DWORD res, DWORD row)
         }
     }
     if ((cfg.faceTgt || cfg.faceAI || ukFace) && o8) face_target(obj, o8, f);
+    if (tpOn && o8) tp_probe(obj, o8, f);   /* (504) */
+    if (o8 && !(f & 3) && (cfg.idleSec || cfg.aiNearest)) {   /* (505) */
+        DWORD bq = rd_fast(o8 + 0xC), uq, q40 = rd_fast(obj + 0x40);
+        if (bq && q40 && (uq = body_ui(bq)) < 150) { uiAct[uq] = rd_fast(q40); uiActT[uq] = GetTickCount(); }
+    }
     if (rgOn && o8) rg_mark(obj, o8, f);   /* (216) 攻撃の種類 */
     if ((acW != 1.0 || acH != 1.0) && o8) {   /* (213) 体ごとに 空中にいた時刻 */
         DWORD bd = rd_fast(o8 + 0xC);
         if (bd && ((f & 3) || body_is_char(bd))) {
             DWORD q40 = rd_fast(obj + 0x40), qsp = q40 ? rd_fast(q40 + 0x10) : 0;
-            if (qsp && (rd_fast(qsp) & 0x400) && (rd_fast(qsp + 4) & 2)) air_mark(bd, GetTickCount());
+            if (qsp && (rd_fast(qsp) & 0x400) && (rd_fast(qsp + 4) & 2)) { DWORD t2 = GetTickCount(); air_mark(bd, t2); ac_sweep(t2); }
+            else if (q40) { DWORD qa = rd_fast(q40); if (qa >= 1235 && qa <= 1238) { DWORD t2 = GetTickCount(); air_mark(bd, t2); ac_sweep(t2); } }   /* (480) 空中チャージ攻撃の動作(着地の衝撃波も)は 地上でも空中の攻撃として数える */
         }
     }
     if (aeMs && o8) { DWORD r2 = ae_cond(obj, o8, f, id, res, row); if (r2 != res) return r2; }   /* (214) 全部の条件で数える */
@@ -12035,7 +15678,7 @@ int __cdecl tg_scale(int v, DWORD part)
     if (idx >= 600) return v;
     tid = rdw(b0 + 0x1B7C0 + idx * 0x268 + 0x44);
     if (tid >= 256) return v;
-    d = hpDmgTable[tid];
+    {   DWORD r = hp_factor(1, tid, part); if (!r) return v; memcpy(&d, &r, 4); }   /* (409) Side の行も */
     if (d <= 0.0f) return v;
     return (int)((float)v / d + 0.5f);
 }
@@ -12149,6 +15792,14 @@ static void write_status(void)
                "             ecBudgetSkipCount=%lu ecBudgetMemberClearedCount=%lu ecBaseRewrittenCount=%lu ecRoamRewrittenCount=%lu\r\n",
             ecHookFireCount, ecBlockedCount, ecLinkedBlockedCount, ecRewrittenCount, ecMemberRewrittenCount,
             ecBudgetSkipCount, ecBudgetMemberClearedCount, ecBaseRewrittenCount, ecRoamRewrittenCount);
+    if (spHas > 0) fprintf(f, "[随伴の書き換え] (409) 術使い・武闘兵: 今の戦闘 火 %s / 氷 %s / 武闘 %s(候補 拠点兵長 %d / 遊撃隊長 %d)。書き換えた数 隊長 火 %lu / 氷 %lu / 武闘 %lu、兵 火 %lu / 氷 %lu / 武闘 %lu\r\n",
+        spPresentMask != 0xFFFFFFFF && (spPresentMask & 1) ? "有" : "無", spPresentMask != 0xFFFFFFFF && (spPresentMask & 2) ? "有" : "無", spPresentMask != 0xFFFFFFFF && (spPresentMask & 4) ? "有" : "無",
+        spCnt[1], spCnt[2], ecSpCapCount[0], ecSpCapCount[1], ecSpCapCount[2], ecSpMemCount[0], ecSpMemCount[1], ecSpMemCount[2]);
+    if (awOn) fprintf(f, "[AI の武器] (413) フリーで Lv の武器にした %lu 人(戻した %lu 回)、争覇で %lu 人。プレイヤーの記録 %d(418: 戻した %lu 回)\r\n", awOneCnt, awRestored, awConqCnt, awPl, awPlFix);
+    if (lvOn) fprintf(f, "[フリーモードの Lv] (411) 味方 %d,%d,%d,%d,%d,%d / 敵 %d,%d,%d,%d,%d,%d。ランダムを引いた 味方 %lu(範囲 %lu)/ 敵 %lu(範囲 %lu)回\r\n",
+        lvTab[0][0], lvTab[0][1], lvTab[0][2], lvTab[0][3], lvTab[0][4], lvTab[0][5], lvTab[1][0], lvTab[1][1], lvTab[1][2], lvTab[1][3], lvTab[1][4], lvTab[1][5],
+        lvCnt[0][0], lvCnt[0][1], lvCnt[1][0], lvCnt[1][1]);
+    if (hpSideOn) fprintf(f, "[HPの倍率] (409) Side の行を使った回数: 最大HP 味方 %lu / 敵 %lu、受けるダメージ 味方 %lu / 敵 %lu\r\n", hpSideUsed[1][0], hpSideUsed[1][1], hpSideUsed[0][0], hpSideUsed[0][1]);
     fprintf(f, "[味方の野良雑魚兵] 0に戻した回数=%lu\r\n", g_strayResetCount);
     fprintf(f, "[固有武将の表示上限] pbCount=%lu\r\n", pbCount);
     fprintf(f, "[読み込みの表の守り] ltLastFree=%ld ltRejectCount=%lu ltFullCount=%lu\r\n", (long)ltLastFree, ltRejectCount, ltFullCount);
@@ -12211,6 +15862,10 @@ static void write_status(void)
             aiLvCount[0], aiLvCount[1], aiLvOrig[0], aiLvNew[0], aiLvOrig[1], aiLvNew[1]);
     fprintf(f, "[能力の強化の段階] 読んだ回数=%lu 今の戦闘の段階=最低 %lu(範囲 %lu〜%lu、選んだ回数 %lu)\r\n", rankCount, rankMin, rankLo, rankHi, rankRolls);
     if (cfg.statRank && !cfg.rankDef) fprintf(f, "  (386) 防御力はゲームの段階 %lu のまま(%lu 回)\r\n", rankRaw, rankDefCnt);
+    if (fxwOn[0] || fxwOn[1]) fprintf(f, "[武器の固定] (392) 装備した %lu 回、得意武器が分からない %lu 回\r\n", fwCnt, fwFail);
+    if (ieN && ieMode) fprintf(f, "[装備アイテム] (392) フリーモードの準備画面で装備した %lu 回 / 勝ち抜きの後に戻した %lu 回\r\n", ieCnt, riBackCnt);
+    if (csProbe) fprintf(f, "[秘計の場所の調べ] (393) DW8E_StratagemProbe.txt に %lu 行\r\n", csLines);
+    if (csOn) fprintf(f, "[秘計の復元] (394) 秘計の変化 %lu 回、依頼戦で外された %lu 回、戻した %lu 回\r\n", crChg, crStrip, crRestore);
     if (cfg.wdUniPct >= 0) fprintf(f, "[武器を落とす] (386) 固有の武将 %d %%: 落とした %lu / 落とさなかった %lu\r\n", cfg.wdUniPct, wdUniRoll[1], wdUniRoll[0]);
     if (0 && aswMode) fprintf(f, "[AI の武器の切り替え] (254) %s: 消した %lu 回 / 攻撃中なので待たせた %lu 回 / 攻撃を止めて切り替えさせた %lu 回\r\n", aswMode == 1 ? "させない" : "攻撃していない時だけ", aswCnt[0], aswCnt[1], aswCnt[2]);
     {   int k;   /* (255) */
@@ -12423,7 +16078,7 @@ static void write_status(void)
         if (buT) for (i2 = 0; i2 < 6; i2++) { fprintf(f, "  種類 %d:", i2); for (k2 = 0; k2 < 9; k2++) fprintf(f, " %lu", buOrig[i2 * 9 + k2]); fprintf(f, "\r\n"); } }
     if (bsOn || bsDurOn) fprintf(f, "[拠点の種類・耐久力] (218) 見た通常拠点 %lu、置き換え 味方 %lu / 敵 %lu、書き直し %lu、耐久力に倍率 %lu 個。(234) 兵の数を増やした 味方 %lu / 敵 %lu。最後:%s\r\n",
                                  bsCnt[0], bsCnt[1], bsCnt[2], bsReapply, bsDurCnt, bsGarrCnt[0], bsGarrCnt[1], bsLastTxt[0] ? bsLastTxt : " (無し)");
-    if (cqMapN) fprintf(f, "[争覇の戦場] (217) 置き換えた %lu 回。最後に見た 地域 %lu / 戦場 %lu / 種類 %lu\r\n", cqCnt, cqLast[0], cqLast[1], cqLast[2]);
+    if (cqMapN) fprintf(f, "[争覇の戦場] (217) 置き換えた %lu 回。最後に見た 地域 %lu / 戦場 %lu / 種類 %lu。(401) 種類で置き換えなかった %lu 回\r\n", cqCnt, cqLast[0], cqLast[1], cqLast[2], cqSkipType);
     if (tbOn) { DWORD k; fprintf(f, "[HP ゲージの調べ] (229) +7A77A0 の呼び出し(呼び出し元: 回数 最大 今):");
         for (k = 0; k < tbN && k < 16; k++) { float a, b; memcpy(&a, &tbLog[k][1], 4); memcpy(&b, &tbLog[k][2], 4); fprintf(f, " +%06lX:%lu %.0f %.0f", tbLog[k][0], tbLog[k][3], (double)a, (double)b); }
         fprintf(f, "\r\n"); }
@@ -12513,7 +16168,7 @@ static void write_status(void)
         for (k = 0; k < 16; k++) if (rgSeenAll[k]) fprintf(f, " %d=%lu:%lu", k, rgSeenAll[k], rgSeenPl[k]);
         fprintf(f, "\r\n");
     }
-    if (acW != 1.0 || acH != 1.0) fprintf(f, "[空中攻撃の範囲] (213) 範囲を広げた記録 %lu 個(読み直して掛け直した %lu 回)、空中でない時の範囲つきの当たり %lu 回\r\n", acN, acReapply, acGround);
+    if (acW != 1.0 || acH != 1.0) fprintf(f, "[空中攻撃の範囲] (213) 範囲を広げた記録 %lu 個(読み直して掛け直した %lu 回)、空中でない時の範囲つきの当たり %lu 回、(487) 飛び道具・部品から持ち主を見つけた %lu 回、(488) 当たる前に掛け直した %lu 回\r\n", acN, acReapply, acGround, acOwn, acSweepFix);
     if (ukFace || aeMs)
         fprintf(f, "[AI の追加] (213) 受身の後 AI のスティックを相手へ %lu 回\r\n", ukStickCnt);
     if (ukFace || aeMs)
@@ -12674,6 +16329,8 @@ static void write_status(void)
                 fwTotN ? fwTotSum / fwTotN : 0.0, fwTotOver20);
         fwN = 0; fwSum = 0; fwMax = 0; fwOver20 = fwOver34 = fwOver50 = 0;
     }
+    if (tpOn) fprintf(f, "[向きの調べ] (504) ガードの後・攻撃中に 急に向きが変わった %lu 回(書いた %lu 回)\r\n", tpAll, tpN);
+    if (cfg.idleSec || cfg.aiNearest) fprintf(f, "[相手を続ける] (505) 攻撃・無双の間なので 立ったままの選び直しをしなかった %lu 回 / 一番近い武将に替えず 今の相手を続けた %lu 回\r\n", idKeepAtk, npKeepAtk);
     if (cfg.faceTgt || cfg.faceAI) fprintf(f, "[ターゲットの方を向く] プレイヤー %lu 回 / それ以外 %lu 回 / 相手が分からない %lu 回 / 自分が分からない %lu 回 / (386) 相手が無く近くの敵の武将を向いた %lu 回 / (388) mod の攻撃の始めに 1 回向けた %lu 回 / (390) 重なっていて向けなかった %lu 回\r\n", faceCnt[0], faceCnt[1], faceCnt[2], faceCnt[3], faceFb, fsCnt, faceNear);
     if (cfg.faceTgt || cfg.faceAI || ukFace) fprintf(f, "[ターゲットの方を向く] (274) プレイヤーが向いた理由: ガード %lu / 受身の間 %lu / 受身の後 %lu(UkemiFacePlayerMs=%d)/ ガード以外(FaceTarget=2・3)%lu\r\n", faceWhy[0], faceWhy[1], faceWhy[2], ukFaceMsPl, faceWhy[3]);
     if (gxMs[0] || gxMs[1]) fprintf(f, "[AI の追加] (276) ガードし続けたので攻撃させた: 味方 %lu 回 / 敵 %lu 回(%lu フレーム)\r\n", gxCnt[0], gxCnt[1], gxFrames);
@@ -12787,6 +16444,31 @@ static void write_status(void)
     if (saProbe) { int k; fprintf(f, "[AI の秘計の調べ] (271) 種類: 見た回数 / 使った回数:");
         for (k = 0; k < 0x80; k++) if (saSeen[k] || saUsed[k]) fprintf(f, " %d: %lu/%lu", k, saSeen[k], saUsed[k]);
         fprintf(f, "\r\n"); }
+    if (stOn) { int g; fprintf(f, "[ステップ] (430) 前 %lu / 後ろ %lu / 左 %lu / 右 %lu、動作を変えない %lu。ガード中の動作の動く向き(前/後ろ/+90/−90):", stDirCnt[0], stDirCnt[1], stDirCnt[2], stDirCnt[3], stCnt[5]);
+        for (g = 0; g < 11; g++) if (stGW[g][0] + stGW[g][1] + stGW[g][2] + stGW[g][3]) fprintf(f, " %d=%lu/%lu/%lu/%lu", g + 10, stGW[g][0], stGW[g][1], stGW[g][3], stGW[g][2]);
+        fprintf(f, "\r\n"); }
+    if (stOn) fprintf(f, "[ステップ] (437) 押したのを見つけた: ゲームのボタンの記録 %lu / XInput %lu、行を元に戻した %lu\r\n", stXCnt[0], stXCnt[1], stRestore);
+    if (stOn) fprintf(f, "[ステップ] (434) 当たりを無くした %lu 回(NoHit %d)/ 出さなかった: ジャンプの動作 %lu・地面から高い %lu・続けて押した %lu(Cooldown %lu、AirHeight %.0f)\r\n", stNHCnt, stNoHit, stAirCnt[0], stAirCnt[1], stAirCnt[2], stCool, stAirH);
+    if (stOn) fprintf(f, "[ステップ] (433) 行の型 前 %d / 後ろ %d / 左 %d / 右 %d(使った %lu)、速くした %lu フレーム(倍率 %.2f / %.2f / %.2f / %.2f)\r\n", stTplOk[0], stTplOk[1], stTplOk[2], stTplOk[3], stTplUse, stSpdCnt, stSpd[0], stSpd[1], stSpd[2], stSpd[3]);
+    if (stOn) fprintf(f, "[ステップ] (432) 位置の候補 %d 個(体 %lu / 表の体 %lu / 部品 %lu)、動作を続けるため止めた行 %lu、HoldMs %d\r\n", stPosN, stScanCnt[0], stScanCnt[1], stScanCnt[2], stHoldCnt, stHoldMs);
+    if (stOn) { int k4; fprintf(f, "[ステップ] (431) XInput の結果 %d(0 = つながっている)、出した時の左スティック %d / %d。出した時のパッド [9C3E04]:", stXin, stXlx, stXly); for (k4 = 0; k4 < 20; k4++) fprintf(f, " +%02X=%ld", k4 * 4, (long)stPadDump[k4]); fprintf(f, "\r\n"); }
+    if (stOn) fprintf(f, "[ステップ] (429) L1 + × %lu 回、出した %lu(ターゲットを向いた %lu)/ 空中で出さない %lu・出せない時 %lu / 行を足した %lu(並び %d)/ 向きの決まり %d(%lu %lu %lu %lu %lu %lu %lu %lu)/ スティックの決まり %d(%lu %lu %lu %lu)/ パッド +0 %d +4 %d +8 %d +C %d\r\n",
+        stCnt[4], stCnt[0], stCnt[3], stCnt[1], stCnt[2], stInj, stArrN, stYawK, stYawV[0], stYawV[1], stYawV[2], stYawV[3], stYawV[4], stYawV[5], stYawV[6], stYawV[7], stStickK, stStickV[0], stStickV[1], stStickV[2], stStickV[3], stSxy[0], stSxy[1], stSxy[2], stSxy[3]);   /* (430) +0 = 左スティック X(XInput)/ +4 = Y / +8 = パッド +0x10 / +C = +0x14 */
+    mv_status(f);   /* (442) */
+    ce_status(f);   /* (458) */
+    fl_status(f);   /* (460) */
+    cl_status(f);   /* (462) */
+    if (osMorN || osPowN) fprintf(f, "[武将ごとの戦意・強さ] (485) 戦意を決めた %lu 回・強さを決めた %lu 回(設定 戦意 %d 件・強さ %d 件)\r\n", osApplied[0], osApplied[1], osMorN, osPowN);
+    if (bkBase != 1 || bkPer != 0) fprintf(f, "[拠点の中で倒した時の耐久力] (481) 掛けた %lu 回(味方の武将 0 人 %lu・1 人 %lu・2 人 %lu・3 人 %lu・4 人以上 %lu、最後 ×%.2f)、自分が拠点の外 %lu 回\r\n", bkN, bkAllies[0], bkAllies[1], bkAllies[2], bkAllies[3], bkAllies[4] + bkAllies[5] + bkAllies[6] + bkAllies[7], bkLastMul100 / 100.0, bkOut);
+    if (dcOn) fprintf(f, "[武器ごとの □ の行き先] (496) 今の 1P の武器の種類 %d、設定 %d 件、使った %lu 回\r\n", dwLastType, dwN, dwUsed);
+    fprintf(f, "[動作の並びの写し] (492) 中身が変わって作り直した(満杯で回した)%lu 回、元から □ の派生が有るので ダッシュ攻撃を足さない %lu 回、ジャンプ攻撃に軽功を足した %lu 回\r\n", arrRebuild, dcNative, jkCnt);
+    if (cbOn) fprintf(f, "[AI のコンボ] (497) 武将ごとに出した回数: チャージ %lu / 無影脚・ダッシュ %lu / EX %lu / 無双 %lu / 覚醒 %lu / 転身 %lu(並びの写し %lu 個、行 %lu、回した %lu)、(500) HP 0 で転身を止めた %lu 回、(501) 倒れた人の転身の条件を偽に %lu 回、(502) 相手の方へ向ける頼み %lu 回\r\n", cbCnt[0], cbCnt[1], cbCnt[2], cbCnt[3], cbCnt[4], cbCnt[5], cbArrN, cbPoolN, cbSkipFull, cbTsDead, ts101Dead, cbFace);
+    if (dcOn) fprintf(f, "[チャージ中の □ でダッシュ攻撃] (445) 行を足した %lu 回(並び %d)、無影脚の武器なので足さない %lu 回。時間 %d〜%d フレーム、動作 %d / (480) 空中チャージの着地 自分 %lu・AI %lu(AI の無影脚の武器 %lu)/ AI が着地で技を出すと決めた %lu 回\r\n", dcCnt[0], dcArrN, dcCnt[2], dcFrom, dcTo, dcMot, dcLandCnt[0], dcLandCnt[1], dcLandCnt[2], lsPressN);
+    if (tnOn) fprintf(f, "[転身を全武器に] (442) 動作 %d へ移した %lu 回、行を足した %lu 回(並び %d)、武器が対象外 %lu 回\r\n", tnMot, tsCnt4[0], tsCnt4[1], tsArrN, tsCnt4[2]);
+    if (cpHoldOn) fprintf(f, "[カメラ] (441) 縦を保つ: 覚えた %lu / 戻した %lu / そのまま %lu フレーム(今 %.3f)\r\n", cpHoldCnt[0], cpHoldCnt[1], cpHoldCnt[2], cpHold);
+    if (!cpReturn || cpAir || cpPull != 1.0f) fprintf(f, "[カメラ] (424) 上下を戻す %d / 空中で見下ろす %d(見下ろした %lu 回、今 %d)/ (426) 離す ×%.2f(今 ×%.2f)\r\n", cpReturn, cpAir, cpAirCnt, cpState, cpPull, cpMul);
+    if (lcOn) fprintf(f, "[カメラのロック] (426) y の向き %s(下向き %lu / 上向き %lu)\r\n", lcYs < 0 ? "下が +" : "上が +", lcYv[0], lcYv[1]);
+    if (bmrN || bgTabCnt[0] || bgTabCnt[1] || bgStrCnt) fprintf(f, "[BGM] (420) 曲のランダム %d 曲(代えた %lu 回)/ 書き換えた曲を一覧で調べた 戦場 %lu・軍略 %lu・軍略のランダム %lu\r\n", bmrN, bmrCnt, bgTabCnt[0], bgTabCnt[1], bgStrCnt);
     if (brN[0] != 1 || brN[1] != 1) fprintf(f, "[秘計] (266) 拠点急襲 %lu 拠点ずつ(呼んだ %lu 回)/ 拠点占拠 %lu 拠点ずつ(呼んだ %lu 回)\r\n", brN[0], brCnt[0], brN[1], brCnt[1]);
     if (gwMode == 9) fprintf(f, "[カメラの調べ] (266) カメラの制御 %08lX / カメラの物 %08lX\r\n", camCtl, camObj);
     if (gwMode == 8 || gwMode == 9) { DWORD k; fprintf(f, "[カメラの調べ] (267) キーで 0 に戻した %lu 回。+343770 を呼んだ所:", gwResets);
@@ -12829,7 +16511,7 @@ static DWORD WINAPI worker(LPVOID arg)
     load_config();
     setup_features();
     g_setupDone = 1;
-    if (cfg.abEnable || cfg.airOn || cfg.idleSec || (cfg.aiNearest && escNearR > 0) || rsEnable || cfg.npcUnstuck || cfg.expMul[2] != 1.0 || cfg.expCmdRand || cfg.rsCapOn || cfg.rwOn[0] || cfg.rwOn[1] || cfg.cmdLog || cmdCostOn || cp_n || cfg.asOn || dtOn || tsOn || ftOn) CloseHandle(CreateThread(NULL, 0, ab_thread, NULL, 0, NULL));
+    if (cfg.abEnable || cfg.airOn || cfg.idleSec || (cfg.aiNearest && escNearR > 0) || rsEnable || cfg.npcUnstuck || cfg.expMul[2] != 1.0 || cfg.expCmdRand || cfg.rsCapOn || cfg.rwOn[0] || cfg.rwOn[1] || cfg.cmdLog || cmdCostOn || cp_n || cfg.asOn || dtOn || tsOn || ftOn || bmrN || spProbe || epOn || gwMode || stOn) CloseHandle(CreateThread(NULL, 0, ab_thread, NULL, 0, NULL));
     for (i = 0; i < g_nfeat; i++)
         if (!g_feat[i].enabled) { g_feat[i].done = 1; mod_log("[設定で無効] %s", g_feat[i].name); }
     if (!cfg.allyStrayZako) mod_log("[設定] 味方の野良雑魚兵 = 無(500msごとに値を0に保つ)");
@@ -12918,6 +16600,9 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID reserved)
                 snprintf(ini, sizeof(ini), "%s\\version.ini", g_dir);
                 g_ovInstalled = overlay_install(ini);
                 if (GetPrivateProfileIntA("Display", "Width", 0, ini) > 0) res_iat_install();   /* (155) */
+                if (g_ver == 0 && GetPrivateProfileIntA("Moveset", "DumpOrig", 0, ini)) mv_dumpOrig(g_dir);   /* (450) */
+                if (GetPrivateProfileIntA("Debug", "EditSample", 0, ini)) CloseHandle(CreateThread(NULL, 0, es_thread, NULL, 0, NULL));   /* (459) */
+                if (g_ver == 0 && GetPrivateProfileIntA("Moveset", "Replace", 1, ini)) mv_install(g_dir);   /* (442) */
             }
         }
         CloseHandle(CreateThread(NULL, 0, worker, NULL, 0, NULL));

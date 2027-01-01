@@ -1,4 +1,123 @@
-# What's new — 2026-12-12 (390)
+# What's new — v7 2027-01-01 (507)
+
+Changes since the previous public build **v6 2026-12-12 (390)**. Older changes are listed further down under "Changes in earlier builds".
+
+> **About the included `version.ini`:** it is again the settings the author actually plays with (the author's personal BGM and song names are removed). To try something closer to the vanilla game, set the items back to the "vanilla" values written in their descriptions.
+
+> **English and Traditional Chinese versions:** the new features were checked on the Japanese version. They are supported on the English and Chinese versions automatically, but not tested there yet. Please report anything that doesn't work or crashes.
+
+## New files to install
+
+- Besides `dinput8.dll` and `version.ini`, Releases has **`dynasty-warriors-8-empires-mod-moveset.zip`** (92 weapon motion files, about 100MB extracted). Extract it and copy its `data` folder over the game folder (the files go to `data\moveset\`. Game files such as `LINKDATA0.BIN` are not changed).
+  - The mod works without it. Only "Keiko and Tenshin for every weapon" below is unavailable then.
+  - These files are made from the game data after the fixes of 357EEditor.
+- Two tools are included (see "Tools" below). They need Python 3.
+
+## Weapon moves `[Moveset]` / `[Action]`
+
+- **Keiko (light step) and Tenshin for every weapon** (`[Moveset] Replace=1`, needs the zip above): the weapon motion files are replaced with the mod's files. Keiko weapons get Tenshin, Tenshin weapons get Keiko, and Mueikyaku / whirlwind weapons get both.
+  - The Keiko motion comes from the weapon class: blades → Katana, blunt / long weapons → Staff, ranged → Bow, special → Twin Rods. Tenshin comes from the Dragon Spear.
+  - The 6 weapon types added in this game (三尖刀・火焔弓・連結布・兵法簡・十字戟・陣杖) and the 9 weapons whose main weapon changed from DW8 are included too.
+  - Tenshin while being hit still needs the Tenshin aptitude, as in the vanilla game.
+- **□ during a charge attack → dash attack** `[Action] DashCancel=1`: weapons without Mueikyaku (Keiko / Tenshin / whirlwind weapons) do their dash attack when you press □ during a charge attack, and also on landing from an air charge attack.
+  - `DashCancelAI=1` gives this to AI officers. `AiLandAttack` (%) is the chance that the AI presses □ on landing from an air charge attack (Mueikyaku weapons use Mueikyaku).
+  - `DashMotionByWeapon=type:motion,…`: changes the destination of □ per weapon type (e.g. `53:952,65:1038`). After entering that motion the same row is not used again, so the attack cannot loop forever.
+- The air charge attack range (`AirChargeWidth` / `AirChargeHeight`) now also works on landing shock waves and projectiles (except the landing attack of the Katana). The maximum is 20.
+- **Fix**: defeated officers no longer keep using Tenshin forever and stay on the field (a vanilla bug, for enemies and the player).
+
+## AI moves `[AICombo]` (new section)
+
+- AI officers branch from a normal combo into a charge attack, a dash attack (Mueikyaku) after it, an EX attack, a Musou or Awakening. The game's own motion rows are copied, so the game's conditions (Musou gauge etc.) still apply.
+- `Step1`-`Step6` = chances per combo step (charge, dash after the charge, EX, Musou, Awakening). Set step 1 / 6 to 0 to disable them there.
+- `TenshinPct` / `TenshinDelay`: chance of Tenshin while being hit, and the frames before it can fire.
+- `DelayFrames`: delays the rows that would fire at once, leaving room to guard or dodge.
+- Motion data is shared by everyone with the same weapon, so the choice is made per officer. **Never used on the player.** After an added move or Tenshin the officer turns toward its target.
+
+## Morale and off-screen strength `[OfficerMorale]` / `[OfficerPower]` (new sections)
+
+- `[OfficerMorale]`: morale when the battle starts (0-4, 2 = normal; arrows ↓ ↘ → ↗ ↑) per officer. `2-4` gives a random value per battle.
+- `[OfficerPower]`: strength multiplier for off-screen fights (0.1-10). Damage dealt × strength, damage taken ÷ strength.
+- Format: `IDnumber=value` (the officer's Owner number) or `Tnumber=value` (battle TypeID). ID wins over T. The player is not affected.
+- You can find the Owner number with `[Hud] TargetOwner=1` (shows the target's Owner, TypeID and morale), `[AllyHP] ShowOwner=1` (next to names in the ally list), or the "Owner" column of the officer editor.
+
+## AI and battlefield
+
+- `[BaseCapture] InBaseKill` / `InBaseKillPerAlly` / `InBaseKillMax`: killing soldiers inside an enemy base lowers its durability more when more allied officers are in the same base.
+- `[ADSC] AllyDifficulty`: an extra multiplier per difficulty for damage dealt by allied AI (allies are weaker on easy difficulties). `SoldierPersons`: person numbers treated as "soldiers" (bandits in request battles etc.).
+- `[HpScale] Side=ally / enemy / all`: rows can apply only to allies or enemies (e.g. the escort carriage `27` in request battles).
+- `[Move] PlayerSpeed` / `AllySpeed` / `EnemySpeed`: running speed multipliers (player / allies / enemies), for the large added maps.
+- `[AiWeapon]`: AI officers' weapons follow their Lv (`Levels=1-10:2, … 99:8|7`; numbers are the order inside the favorite weapon type). Free Mode invasion / defense (restored after the battle). Your own officer is never changed.
+- **Fix**: with `[AITarget] IdleSeconds`, AI officers no longer turn to another officer in the middle of a Musou they fire in place (bow Musou etc.). They keep their target while attacking.
+- **Fix**: the HP multiplier of defense bases stacked each time you were defeated.
+- When both armies wait for a large-scale stratagem, the enemy number is now also drawn at `EnemyStratagemCountOffset`.
+
+## Items and weapons
+
+- `[PickupItem]` (new section): healing amount of pickup items (`Heal`, ranges like `120-180` for random), drop weights for named enemies / nameless soldiers (`DropWeight` / `DropWeight2`), buff item seconds (`BuffSeconds`).
+- `[ItemEquip]` (new section): equips items automatically on the preparation screen (`ID`, `Mode`). With an empty `ID` and `Carry=1`, the previous officer's items carry over when you change officers (Free Mode).
+- `[Chaos] FixedWeapon` / `FixedWeaponRank` (and `…Raid` for the Gauntlet): your weapon becomes a fixed rank of your favorite weapon type.
+- `[Conquest] RestoreStratagems=1`: stratagems removed by request battles are put back after the battle, with a notice.
+
+## Conquest, Free Mode, Gauntlet
+
+- `[Conquest] StageMapTypes`: battle types replaced by `StageMap` (default `all,-12` = everything except request battles).
+- `[FreeLevel]` (new section): the Lv choices of the Free Mode preparation screen (`AllyLevels` / `EnemyLevels`, 6 values) and the Lv used by "Random" (`AllyRandom` / `EnemyRandom`, e.g. `55-99`; the screen shows "Random 55~99").
+- `[Raid] NoStratagems`: stratagems that can't be used in the Gauntlet (healing ones etc.). `KillHeal`: full HP (and Musou) when you defeat an enemy officer. `Items`: items equipped for the Gauntlet.
+
+## Screen and camera
+
+- `[Hud] NoticeY` / `NoticeFontSize`: position and font size of the notices at the top (restored stratagems, rescue etc.). Stratagem names in notices use the game's names.
+- `[Camera] PitchReturn=0` / `PitchHold`: the game no longer pulls the camera tilt back after you move it up / down with the right stick.
+- `[Camera] AirFollow` / `AirTilt` / `AirSpeed` / `AirDelayMs`: the camera looks down while you are launched into the air (and returns after landing).
+- `[Camera] DownPullBack` / `DownPullStart`: the camera moves farther away the more it looks down.
+
+## BGM `[BgmTable]` / `[BgmRandom]` / `[StageRule]`
+
+- Songs added with `[BgmTable]` can be listed as battle, strategy, both or hidden. Names and descriptions are `[Text]` (English `[Text_EN]`, Chinese `[Text_CN]`) 18579 + song / 19429 + song. The tab names of the BGM choice can be changed too (`[Text] 4:881`-). Names of songs 700-849 now show.
+- `[BgmRandom]` (new section): when a screen song plays (menu, Edit Mode, strategy etc.), one of the candidates plays instead (`604=battle` etc.). `NextKey` (Shift etc.) skips to the next song, `NextOnEnd=1` plays the next song when one has finished.
+- `[StageRule] Bgmnumber=song`: the song played on that battlefield when the BGM choice is "Default".
+- **Fix**: while a song is replaced, the game still sees the original song number as playing (`[BgmRandom] KeepOriginalId`).
+- **Note**: songs 617-646 are hidden movie songs of the game. Putting songs there makes two songs play in movies (event / ending gallery). Put new songs in the free slots 647-699 (the BGM tool now says so too).
+
+## Edit Mode `[Edit]` / `[Body]` (new sections)
+
+- **`[Edit] BlockUpload=1` (default 1)**: while the mod is installed, **uploading** edit data (officers, armies, scenarios) is blocked. Officers made with the mod can crash or spoil the game for players who download them without the mod. Pressing upload ends in the game's "failed", and the reason is shown on screen. **Downloading works as usual.**
+- `[Edit] CrossGender=1`: opposite-gender parts are added after the part lists (hair, accessory 1 / 2, contour, eyes, nose, mouth). `CrossArmor=1` adds armor (5 parts) too.
+  - Don't mix genders on one face. When using opposite-gender parts, match the contour, eyes, nose and mouth too (otherwise the hair shifts and the face breaks).
+  - About 20 of the last opposite-gender DLC hair styles don't appear in the list.
+- `[Body] HeadRange` / `ThickRange` / `HeightRange` / `ArmRange` / `WaistRange` / `ChestRange`: extends the steps of the body sliders (the existing steps keep their look).
+- `Warning=1`: shows the warning below when you enter the edit screen.
+- **Warning**: officers saved with opposite-gender parts or extended body steps **crash the game when loaded without the mod** (they can't even be deleted without it). Before removing the mod, fix or delete them with "Values extended by the mod" in the officer editor. In the included ini, `CrossGender` / `CrossArmor` are `0` and the body steps are vanilla.
+
+## Tools (newly included)
+
+Both run with Python 3 (with tkinter). Put them in the game folder (where `Launch.exe` is) and double-click. The UI is Japanese / English / Traditional Chinese, chosen automatically from the game version (change it with "Language" in the menu at the top).
+
+- **`DW8E_BgmEdit.pyw` (BGM tool)**: edits `[BgmTable]` / `[Text]` / `[BgmRandom]` / `[StageRule]` of `version.ini` on screen. **You can add songs from ogg files**:
+  1. Choose a free slot in the list (647-699 recommended).
+  2. "Make from ogg…" and choose an Ogg Vorbis file (48000Hz recommended; convert mp3 / flac etc. to Ogg Vorbis first with e.g. fre:ac). `RES\B00ddd.bin` is created and set as the file of that slot. You can set the loop start (seconds).
+  3. Choose the category, the list (battle / strategy / both / hidden), the name and the description, then "Set to this slot".
+  4. "Save (version.ini)". Restart the game and the song appears in the BGM choice.
+  - Names are written to `[Text]` when the UI is Japanese, `[Text_EN]` for English, `[Text_CN]` for Traditional Chinese.
+  - `version.ini.bgm.bak` is kept the first time.
+- **`DW8E_EditBushouEditor.pyw` (officer editor v1.13)**: changes the type, lifestyle, stratagems and stats of edit officers in saves (`SystemSave.dat` etc.). The list has an Owner column. "Values extended by the mod" returns officers with mod values (body steps, opposite-gender parts and armor) to the game's range, or deletes them.
+  - Stratagem, lifestyle and type names stay in Japanese (you can change them in `DW8E_EditNames.txt`).
+  - It was checked with Japanese saves. Back up your saves before using it.
+
+## Known issues and limits
+
+- The air charge range doesn't work on the attack the Katana does as it lands.
+- The Iron Fan (鉄扇) only gets Tenshin, because its original moves sometimes let you fly with Keiko → Keiko or repeat the first □ very fast.
+- 連結布 can use Tenshin anywhere (we think this is a vanilla bug).
+- `[AICombo] AwakenPct` (Awakening) is experimental. Set it to `0` if it crashes.
+- `[AiWeapon] Conquest` is disabled for now because it crashed in Conquest Mode.
+- `[Step]` (step dodge) was dropped. Keep `Enable=0`.
+- Opposite-gender armor can look broken because male and female skeletons differ.
+- Keep the `[Debug]` research items (`TurnProbe` / `StepProbe` / `EditProbe` / `GroupDump` / `SnapKey` etc.) at `0`.
+
+---
+
+# Changes in earlier builds — v6 2026-12-12 (390)
 
 Changes since the previous public build **2026-11-25 (272)**. Older changes are listed further down under "Changes in earlier builds".
 

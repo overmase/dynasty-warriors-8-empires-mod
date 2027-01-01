@@ -1,8 +1,5 @@
 # 真・三國無双7 Empires mod(dinput8.dll)
 
-.exe側で動くmodは別々になりこちらに移行しました　https://github.com/overmase/dynasty-warriors-8-empires-AI-mod
-357E Editorで作られたmodもあります、これは.exeで使うため,このmodのDLLと一緒に併用できます　このmodと両方入れて遊ぶと大分カオスになります おすすめです
-
 **日本語** | [English](README.md) | [繁體中文](README.zh-TW.md)
 
 **真・三國無双7 Empires**(Steam 版)の非公式 mod です。`dinput8.dll` 1つで動き、`version.ini` で設定します。ゲーム本来の不具合を直したり、クラッシュを防いだりします。戦いのバランスや AI の動き、画面の配置も調整できます。プレイヤーの操作を AI に任せる「オートバトル」もあります。
@@ -43,11 +40,13 @@ DLL が `Launch.exe` の作成日時の印を見て、版に合った場所を�
 2. `dinput8.dll` と `version.ini` をゲームのフォルダ(`Launch.exe` がある所)に置きます。
    例: `C:\Program Files (x86)\Steam\steamapps\common\Dynasty Warriors 8 - Empires\`
 3. 追加マップ(下の「追加マップ・勝ち抜き」)を使う時は、展開した中の `data` フォルダを ゲームのフォルダにそのまま重ねて置きます(`data\dlc\data\` に `.bin` のファイルが入ります。ゲーム本来のファイルは上書きしません)。
-4. いつもどおりゲームを起動します。
+4. 全部の武器に軽功・転身を足す時は、Releases の `dynasty-warriors-8-empires-mod-moveset.zip`(武器の動作のファイル 92 個)も展開して、中の `data` フォルダを ゲームのフォルダに重ねて置きます(`data\moveset\` に入ります。`LINKDATA0.BIN` は書き換えません)。無くても mod は動きます。
+5. ツール(`DW8E_BgmEdit.pyw` / `DW8E_EditBushouEditor.pyw`)を使う時は、ゲームのフォルダに置きます(下の「ツール」)。
+6. いつもどおりゲームを起動します。
 
 **更新する時:** `dinput8.dll` を入れ替えます。`version.ini` は新しい物に入れ替えるか、自分の ini に新しい区画を書き足してください(書いていない項目はゲーム本来のまま動きます)。
 
-**外し方:** `dinput8.dll` を消してください(`version.ini` も消して構いません)。
+**外し方:** `dinput8.dll` を消してください(`version.ini` も消して構いません)。エディットで異性の部品・広げた体型の段を使った武将がいる時は、先に武将エディタで直すか消してください(mod 無しで読むと落ちます)。
 
 同じ場所を書き換える Cheat Engine のスクリプトとは一緒に使わないでください。別の物で既に書き換えられている所を見つけると、DLL はその機能を入れずに、ログに `[中止]` と書きます。
 
@@ -91,6 +90,9 @@ DLL が `Launch.exe` の作成日時の印を見て、版に合った場所を�
 | `[Rescue]` | HP が少ない味方の武将に近づくと HP を回復する(「○○を救援」) |
 | `[Mod]` OfficerDamageToUnique / Generic / Edit | 武将が AI の武将から受けるダメージの倍率(受けた側の種類ごと)。調べでは無双武将の受けるダメージはエディット武将の半分でした |
 | `[Chaos]` | 戦場に入った時、自分の武器 2 本を全種類からランダムにする(`RandomWeapon`、強さは `RandomWeaponTier`) |
+| `[OfficerMorale]` / `[OfficerPower]` | 武将ごと(Owner の番号 `ID…`)・TypeID ごと(`T…`)に 戦場の始めの戦意(0〜4)と 画面外の戦闘の強さの倍率を決める。`2-4` のように書くと戦場ごとに乱数 |
+| `[Move]` | 走る時の移動の速さの倍率(自分・味方・敵) |
+| `[HpScale]` Side | 行ごとに 味方だけ・敵だけに掛ける(`Side=ally` / `enemy` / `all`) |
 
 ### AI・戦場の動き
 
@@ -114,6 +116,10 @@ DLL が `Launch.exe` の作成日時の印を見て、版に合った場所を�
 | `[Situation]` | 戦闘の始めの拠点の割り振りを 兵力の比で決め直す(`TroopRatio`、超劣勢の戦いなど) |
 | `[Base]` / `[BaseUpgrade]` / `[BaseEffect]` | 拠点の種類と Lv のランダム、本陣・副本陣の Lv、拠点の耐久力の倍率、拠点強化のコスト、攻撃・防御・補給拠点の効果の値。本陣を別の拠点へ移す(`MainCampMove`) |
 | `[StageRule]` | 戦場ごとの決まり: 本陣の防衛をしない(`NoCampDefend`)、武将が近くの敵の武将を攻め続ける(`Assault`)、再出撃までの秒(`Respawn番号`) |
+| `[AICombo]` | AI の武将が 通常攻撃の途中から チャージ攻撃・ダッシュ攻撃(無影脚)・EX 攻撃・無双・覚醒に派生する(コンボの段ごとの確率 `Step1`〜`Step6`)。やられている時の転身(`TenshinPct`)。プレイヤーには出ません |
+| `[BaseCapture]` InBaseKill | 敵の拠点の中で兵を倒した時の耐久力の減りを、同じ拠点にいる味方の武将の数で増やす |
+| `[ADSC]` AllyDifficulty / SoldierPersons | 味方の AI のダメージに難易度ごとの倍率を足す。依頼戦の野盗などを「兵」として扱う |
+| `[AiWeapon]` | AI の武将の武器を Lv で決める(フリーモードの侵攻・防衛。プレイヤーは変えない) |
 
 ### 操作・ターゲット
 
@@ -132,6 +138,10 @@ DLL が `Launch.exe` の作成日時の印を見て、版に合った場所を�
 | `[BonusItem]` | 特典アイテムの値: 真・朱雀翼 / 真・白虎牙 / 真・玄武甲、歩光之剣、魚鱗甲・干将 |
 | `[Item]` | 無双ゲージを 4 本まで(`MusouBarMax`、試験中)。定風珠でいつでも L1 で受身(`UkemiAnytime`)。受身の入口が無い やられ(大きく吹き飛ぶ・打ち上げ)にも 定風珠の受身を足す(`UkemiAddActions`) |
 | `[ItemParam]` | 装備アイテム・特典アイテムの効果の値を直接書き換える(上級者向け) |
+| `[PickupItem]` | 拾う回復アイテムの量(乱数も)、名前付き / 名無しの相手が落とすアイテムの重み、強化アイテムの秒数 |
+| `[ItemEquip]` | 準備の画面で 装備アイテムを自動で付ける。武将を変えても前の装備を引き継ぐ(`Carry`) |
+| `[Chaos]` FixedWeapon | 自分の武器を 得意武器の決まった番目の武器にする(勝ち抜き用の `…Raid` も) |
+| `[Conquest]` RestoreStratagems | 依頼戦で外された秘計を 戦闘の後に戻す |
 
 ### 画面
 
@@ -147,6 +157,9 @@ DLL が `Launch.exe` の作成日時の印を見て、版に合った場所を�
 | `[Hud]` TargetHP / TargetLevel / PlayerInfoLevel | ターゲットした敵の武将の HP の数・Lv、自分の Lv を出す |
 | `[Text]` | ゲームの文を番号で置き換える(秘計の名前・説明など。戦場の秘計の欄はまだ変わりません) |
 | `[RawValue]` | 試験中の数値(上級者向け) |
+| `[Hud]` TargetOwner / `[AllyHP]` ShowOwner | ターゲットの武将の Owner・TypeID・戦意、味方の一覧の名前の横に Owner を出す(`[OfficerMorale]` / `[OfficerPower]` の番号を調べる時に) |
+| `[Hud]` NoticeY / NoticeFontSize | 画面の上のお知らせ(秘計の復元・救援など)の位置と文字の大きさ |
+| `[Camera]` PitchReturn / AirFollow / DownPullBack | 右スティックで動かした上下の向きを戻さない、空中に飛ばされている間 見下ろす、見下ろすほどカメラを離す |
 
 ### 戦場の環境・画質
 
@@ -179,6 +192,7 @@ DLL が `Launch.exe` の作成日時の印を見て、版に合った場所を�
 | `[Conquest]` CompanionLvFix | 裏切りなどで付いてくる武将が Lv 1 で来るのを プレイヤーと同じ Lv にする |
 | `[AutoSave]` | 月が変わった時(戦場から帰った時も)に自動でクイックセーブし、`Savedata\ModAutoSave` に日時付きの控えを残す。`BlockSoftReset` でソフトリセット(Space + Delete / Start + Select)を争覇の間だけ、またはいつも止められる |
 | `[ConquestParam]` | 争覇の決まった値の表を直接書き換える(上級者向け) |
+| `[Conquest]` StageMapTypes | `StageMap` で置き換える戦いの種類(既定 = 依頼戦以外) |
 
 ### フリーモード
 
@@ -188,6 +202,36 @@ DLL が `Launch.exe` の作成日時の印を見て、版に合った場所を�
 | `[FreeMode]` RequestOfficer | 依頼戦の固定の「旅団長」を別の武将に差し替える(試験) |
 | `[FreeMode]` ExtraStages / StageMap / StageName… | 前作の許昌(護衛)・洛陽(暗殺)や追加マップを戦場の一覧に足す、地域の戦場を置き換える、一覧の名前 |
 | `[FreeMode]` RandomStage | ランダム設定の戦場に 足した戦場も入れる |
+| `[FreeLevel]` | 準備の画面の Lv の選択肢(6 つ)と「ランダム」の Lv(例 `55-99`、画面に「ランダム 55～99」と出る) |
+| `[Raid]` NoStratagems / KillHeal / Items | 勝ち抜きで使わせない秘計、敵将を倒した時の全回復、勝ち抜きの装備アイテム |
+
+### 武器の技・動作
+
+| 区画 | 内容 |
+|---|---|
+| `[Moveset]` Replace | **全部の武器に 軽功・転身**(Releases の moveset の zip が要ります)。軽功は武器の類ごとに 刀・棍・弓・双杖 の動き、転身は龍槍の動き。今作の追加武器と 前作から主武器が変わった武器も |
+| `[Action]` DashCancel / DashCancelAI / AiLandAttack | 無影脚の無い武器は チャージ攻撃中(と空中チャージ攻撃の着地)の □ で ダッシュ攻撃。AI の武将にも。AI が着地で □ を押す確率 |
+| `[Action]` DashMotionByWeapon | 武器の種類ごとに チャージ中の □ の行き先を変える(例 `53:952,65:1038`) |
+| `[Action]` Tenshin | 倒れた武将が転身し続けて消えない ゲーム本来の不具合も直しています |
+
+### エディットモード
+
+| 区画 | 内容 |
+|---|---|
+| `[Edit]` BlockUpload | **mod が入っている間は エディットのアップロード(武将・軍・シナリオ)を止める**(既定 1)。mod で作った武将を mod の無い人が落として 落ちる・壊れるのを防ぎます。ダウンロードはできます |
+| `[Edit]` CrossGender / CrossArmor | 部品(髪・装飾・輪郭・目・鼻・口)と防具の一覧に 異性の物を足す。男女の部品は混ぜずに その性別でそろえてください |
+| `[Body]` | 体型のバーの段を広げる(頭・太さ・身長・腕・腰・胸) |
+| `[Edit]` Warning | エディットの画面に入った時に 下の注意を出す |
+
+**注意:** 異性の部品・広げた体型の段を付けて保存した武将は、mod 無しで読み込むとゲームが落ちます(mod 無しでは消せません)。mod を外す前に 武将エディタで直すか消してください。同梱の ini では この 3 つ(`CrossGender` / `CrossArmor` / `[Body]`)は入っていません。
+
+### BGM
+
+| 区画 | 内容 |
+|---|---|
+| `[BgmTable]` | 曲の表の書き換え(曲を足す・入れ替える、戦場 / 軍略 / 両方 / どこにも出さない)。曲名は `[Text]` 18579 + 曲。**曲 617〜646 はゲームのムービー用なので使わないでください**(足す曲は 647〜699) |
+| `[BgmRandom]` | 画面の曲(メニュー・エディットモード・軍略など)を 鳴らす時に候補から選んで代える。キーで次の曲(`NextKey`) |
+| `[StageRule]` Bgm番号 | 曲選びが「初期設定曲」の時に その戦場で鳴らす曲 |
 
 ### 追加マップ・勝ち抜き
 
@@ -198,9 +242,32 @@ DLL が `Launch.exe` の作成日時の印を見て、版に合った場所を�
 | `[StageRule]` | 狭いマップ(164 暴風)で 本陣に戻らず攻め続ける・再出撃の秒など(上の「AI・戦場の動き」) |
 | `[Sound]` UnlockBgm / `[BgmTable]` | データは有るのに選べない曲を 戦場・争覇の曲選びで使えるようにする。`[BgmTable]` は 曲の表の書き換え(上級者向け。`RES\B00ddd.bin` を自分で用意する時) |
 
-同梱の `version.ini` は、作者が実際に遊んでいる設定です(多くの機能が入っています)。説明に書いてあるゲーム本来の値に戻すと、その部分は元どおりになります。
+同梱の `version.ini` は、作者が実際に遊んでいる設定です(多くの機能が入っています。作者が個人で足した BGM・曲名と、mod 無しで落ちる武将が作れるエディットの機能は外してあります)。説明に書いてあるゲーム本来の値に戻すと、その部分は元どおりになります。
 
 **今は使えない項目:** `[Display]` `Width` / `Height`、`[Debug]` の調べ用の項目(`DumpText` / `DemoSeconds` / `WatchResetKey` 以外。`OnlineJoinTest` / `OnlineHostTest` も)、`[StratagemAI]` `Use`(保留中)、`[Camera]` `TerrainCollision`、`[EnemyPower]` の `…Difficulty` / `…AiRow`、`[Mod]` `LoadTableSize` の 91 以上(落ちます)。ini にも「These don't work now」と書いてあります。値を変えないでください。
+
+## ツール
+
+どちらも Python 3(tkinter 付き)で動きます。ゲームのフォルダに置いて ダブルクリックしてください。画面の言葉は 日本語 / English / 繁體中文 で、ゲームの版から自動で選びます(上のメニューの Language で変えられます)。
+
+### DW8E_BgmEdit.pyw(BGM の道具)
+
+`version.ini` の `[BgmTable]` / `[Text]` / `[BgmRandom]` / `[StageRule]` を画面で書きます。**ogg から曲を足す方法:**
+
+1. 一覧で 空き枠を選ぶ(**647〜699 がおすすめ**。617〜646 はゲームのムービー用の隠れた曲で、入れるとムービーで曲が 2 つ鳴ります)。
+2. 「ogg から作る…」で Ogg Vorbis のファイルを選ぶ(48000Hz がおすすめ。mp3・flac などは 先に fre:ac などで Ogg Vorbis にしてください)。`RES\B00ddd.bin` が作られ、その枠のファイルに入ります。ループの始め(秒)も決められます(0 = 頭から、-1 = 繰り返さない)。
+3. 分類(曲選びのタブ)・出す所(戦場 / 軍略 / 両方 / どこにも出さない)・名前・説明を決めて「この枠に設定」。
+4. 「保存(version.ini)」。ゲームを起動し直すと 曲選びに出ます。
+
+名前は 画面の言葉が日本語なら `[Text]`、English なら `[Text_EN]`、繁體中文なら `[Text_CN]` に書きます。最初の保存で `version.ini.bgm.bak` を残します。戦場ごとの曲・画面の曲のランダム・曲選びのタブの名前も このツールで決められます。
+
+### DW8E_EditBushouEditor.pyw(武将エディタ v1.13)
+
+セーブ(`SystemSave.dat` / `EditScenarioSaveNN.dat` / `QuickSave.dat` / `EmpireSaveNN.dat`)の武将の 型・生き様・秘計・能力を変えます(ランダムにもできます)。一覧に Owner の列(`[OfficerMorale]` / `[OfficerPower]` の番号)があります。
+
+- 「mod で広げた値」: mod の値(体型の段・異性の部品・異性の防具)を入れた武将を `[mod]` の印で見つけ、ゲームの範囲に戻す・SystemSave から消す。**mod を外す前に使ってください。**
+- ゲームを閉じてから保存してください。元のファイルは `元の名前.bak_日時` として残ります。
+- 秘計・生き様・型の名前は日本語のままです(`DW8E_EditNames.txt` で変えられます)。作者は日本語版のセーブで確かめています。
 
 ## ログの見方
 

@@ -42,11 +42,13 @@ DLL 會讀取 `Launch.exe` 的建置時間戳記,自動使用對應版本的位�
 2. 把 `dinput8.dll` 與 `version.ini` 放到遊戲資料夾(`Launch.exe` 所在的位置)。
    例如:`C:\Program Files (x86)\Steam\steamapps\common\Dynasty Warriors 8 - Empires\`
 3. 要使用追加地圖(見下方「追加地圖・連戰」)時,把解壓縮後的 `data` 資料夾直接疊放到遊戲資料夾(`.bin` 檔會放進 `data\dlc\data\`,不會覆蓋遊戲原有的檔案)。
-4. 照平常的方式啟動遊戲。
+4. 要讓所有武器都能輕功・轉身時,也請解壓縮 Releases 的 `dynasty-warriors-8-empires-mod-moveset.zip`(武器的動作檔案 92 個),把其中的 `data` 資料夾直接疊放到遊戲資料夾(會放入 `data\moveset\`。不會改寫 `LINKDATA0.BIN`)。沒有這些檔案 mod 也能運作。
+5. 要使用工具(`DW8E_BgmEdit.pyw` / `DW8E_EditBushouEditor.pyw`)時,放到遊戲資料夾(見下方「工具」)。
+6. 照平常的方式啟動遊戲。
 
 **更新:** 替換 `dinput8.dll`。`version.ini` 可以換成新的,或是把新的區段加到自己的 ini 中(沒有寫的項目會維持遊戲原始狀態)。
 
-**解除安裝:** 刪除 `dinput8.dll` 即可(也可以一併刪除 `version.ini`)。
+**解除安裝:** 刪除 `dinput8.dll` 即可(也可以一併刪除 `version.ini`)。如果有使用異性零件・擴大體型段數的編輯武將,請先用武將編輯器修正或刪除(沒有 mod 時讀取會當機)。
 
 請不要同時使用會修改相同位置的 Cheat Engine 腳本。如果 DLL 發現某個位置已經被其他程式修改,就不會啟用該功能,並在記錄中寫入 `[中止]`。
 
@@ -90,6 +92,9 @@ DLL 會讀取 `Launch.exe` 的建置時間戳記,自動使用對應版本的位�
 | `[Rescue]` | 接近 HP 偏低的我方武將時回復其 HP(「救援○○」) |
 | `[Mod]` OfficerDamageToUnique / Generic / Edit | 武將受到 AI 武將攻擊時的傷害倍率(依受傷方的種類)。調查發現無雙武將受到的傷害是編輯武將的一半 |
 | `[Chaos]` | 進入戰場時,自己的 2 把武器從所有種類中隨機決定(`RandomWeapon`,強度用 `RandomWeaponTier`) |
+| `[OfficerMorale]` / `[OfficerPower]` | 依武將(Owner 編號 `ID…`)・依 TypeID(`T…`)決定戰場開始時的戰意(0~4)與畫面外戰鬥的強度倍率。寫成 `2-4` 時每場戰鬥隨機 |
+| `[Move]` | 奔跑時移動速度的倍率(自己・我方・敵方) |
+| `[HpScale]` Side | 讓各行只套用在我方或敵方(`Side=ally` / `enemy` / `all`) |
 
 ### AI・戰場
 
@@ -113,6 +118,10 @@ DLL 會讀取 `Launch.exe` 的建置時間戳記,自動使用對應版本的位�
 | `[Situation]` | 以兵力比重新決定戰鬥開始時的據點分配(`TroopRatio`,例如極度劣勢的戰鬥) |
 | `[Base]` / `[BaseUpgrade]` / `[BaseEffect]` | 據點種類與 Lv 的隨機、本陣・副本陣的 Lv、據點耐久力的倍率、據點強化的費用、攻擊・防禦・補給據點的效果數值。把本陣移到其他據點(`MainCampMove`) |
 | `[StageRule]` | 各戰場的規則:不防衛本陣(`NoCampDefend`)、武將持續攻擊最近的敵方武將(`Assault`)、再出擊的秒數(`Respawn編號`) |
+| `[AICombo]` | AI 武將從普通攻擊途中派生出蓄力攻擊・衝刺攻擊(無影腳)・EX 攻擊・無雙・覺醒(連段每段的機率 `Step1`~`Step6`)。受到攻擊時轉身(`TenshinPct`)。不會用在玩家身上 |
+| `[BaseCapture]` InBaseKill | 在敵方據點中打倒士兵時,依同據點中我方武將人數增加耐久力的減少量 |
+| `[ADSC]` AllyDifficulty / SoldierPersons | 依難易度對我方 AI 的傷害再乘上倍率。把委託戰的野盜等當作「士兵」 |
+| `[AiWeapon]` | 依 Lv 決定 AI 武將的武器(自由模式的侵攻・防衛。不變更玩家) |
 
 ### 操作・鎖定目標
 
@@ -131,6 +140,10 @@ DLL 會讀取 `Launch.exe` 的建置時間戳記,自動使用對應版本的位�
 | `[BonusItem]` | 特典道具的數值:真・朱雀翼 / 真・白虎牙 / 真・玄武甲、步光之劍、魚鱗甲・干將 |
 | `[Item]` | 無雙量表最多 4 條(`MusouBarMax`,測試中)。裝備定風珠時隨時能按 L1 受身(`UkemiAnytime`)。在沒有受身入口的被打動作(大幅被打飛・被打上空)加入定風珠的受身(`UkemiAddActions`) |
 | `[ItemParam]` | 直接改寫裝備道具・特典道具的效果數值(進階使用者) |
+| `[PickupItem]` | 撿取回復道具的回復量(也可隨機)、有名字 / 無名對手掉落道具的權重、強化道具的秒數 |
+| `[ItemEquip]` | 在準備畫面自動裝備道具。換武將也沿用前一位的裝備(`Carry`) |
+| `[Chaos]` FixedWeapon | 把自己的武器固定為擅長武器中指定順位的武器(連戰用的 `…Raid` 也有) |
+| `[Conquest]` RestoreStratagems | 戰鬥後放回委託戰中被拿掉的秘計 |
 
 ### 畫面
 
@@ -146,6 +159,9 @@ DLL 會讀取 `Launch.exe` 的建置時間戳記,自動使用對應版本的位�
 | `[Hud]` TargetHP / TargetLevel / PlayerInfoLevel | 顯示鎖定中敵方武將的 HP 數值・Lv,以及自己的 Lv |
 | `[Text]` | 以編號替換遊戲文字(秘計的名稱・說明等。戰場上的秘計欄還不會改變) |
 | `[RawValue]` | 測試中的數值(進階使用者) |
+| `[Hud]` TargetOwner / `[AllyHP]` ShowOwner | 顯示目標武將的 Owner・TypeID・戰意,以及我方清單名稱旁的 Owner(查詢 `[OfficerMorale]` / `[OfficerPower]` 的編號時) |
+| `[Hud]` NoticeY / NoticeFontSize | 畫面上方通知(秘計的恢復・救援等)的位置與文字大小 |
+| `[Camera]` PitchReturn / AirFollow / DownPullBack | 不拉回用右搖桿調整的上下角度、被打飛到空中時往下看、越往下看鏡頭越遠 |
 
 ### 戰場環境・畫質
 
@@ -178,6 +194,7 @@ DLL 會讀取 `Launch.exe` 的建置時間戳記,自動使用對應版本的位�
 | `[Conquest]` CompanionLvFix | 因背叛等跟隨而來的武將原本是 Lv 1,改為與玩家相同的 Lv |
 | `[AutoSave]` | 月份變更時(從戰場回來時也是)自動快速存檔,並在 `Savedata\ModAutoSave` 保留附日期時間的備份。`BlockSoftReset` 可以只在爭霸模式中、或一律阻止軟重置(Space + Delete / Start + Select) |
 | `[ConquestParam]` | 直接改寫爭霸的固定數值表(進階使用者) |
+| `[Conquest]` StageMapTypes | `StageMap` 要替換的戰鬥種類(預設 = 委託戰以外) |
 
 ### 自由模式
 
@@ -187,6 +204,36 @@ DLL 會讀取 `Launch.exe` 的建置時間戳記,自動使用對應版本的位�
 | `[FreeMode]` RequestOfficer | 把委託戰固定的「旅團長」換成其他武將(試驗) |
 | `[FreeMode]` ExtraStages / StageMap / StageName… | 在戰場清單加入前作的許昌(護衛)・洛陽(暗殺)與追加地圖、替換地區的戰場、清單中的名稱 |
 | `[FreeMode]` RandomStage | 隨機設定的戰場也包含追加的戰場 |
+| `[FreeLevel]` | 準備畫面的 Lv 選項(6 個)與「隨機」的 Lv(例 `55-99`,畫面會顯示「隨機 55~99」) |
+| `[Raid]` NoStratagems / KillHeal / Items | 連戰中禁止的秘計、打倒敵將時全回復、連戰的裝備道具 |
+
+### 武器的招式・動作
+
+| 區段 | 內容 |
+|---|---|
+| `[Moveset]` Replace | **所有武器都能輕功・轉身**(需要 Releases 的 moveset zip)。輕功依武器類別使用 刀・棍・弓・雙杖 的動作,轉身使用龍槍的動作。也包含本作追加的武器與主武器自前作改變的武器 |
+| `[Action]` DashCancel / DashCancelAI / AiLandAttack | 沒有無影腳的武器在蓄力攻擊中(與空中蓄力攻擊著地時)按 □ 使出衝刺攻擊。AI 武將也可以。AI 著地時按 □ 的機率 |
+| `[Action]` DashMotionByWeapon | 依武器種類改變蓄力中 □ 的去向(例 `53:952,65:1038`) |
+| `[Action]` Tenshin | 也修正了倒下的武將一直轉身、不會消失的遊戲原本的錯誤 |
+
+### 編輯模式
+
+| 區段 | 內容 |
+|---|---|
+| `[Edit]` BlockUpload | **安裝 mod 期間停用編輯資料的上傳(武將・軍隊・劇本)**(預設 1)。防止沒有 mod 的玩家下載用 mod 製作的武將後當機或損壞。可以下載 |
+| `[Edit]` CrossGender / CrossArmor | 在零件(頭髮・裝飾・輪廓・眼・鼻・口)與防具的清單中加上異性的項目。男女零件請勿混用,統一為同一性別 |
+| `[Body]` | 擴大體型滑桿的段數(頭・胖瘦・身高・手臂・腰・胸) |
+| `[Edit]` Warning | 進入編輯畫面時顯示下面的注意事項 |
+
+**注意:** 裝上異性零件或擴大體型段數後儲存的武將,在沒有 mod 時讀取會使遊戲當機(沒有 mod 時無法刪除)。移除 mod 前請用武將編輯器修正或刪除。隨附的 ini 中這 3 項(`CrossGender` / `CrossArmor` / `[Body]`)是關閉的。
+
+### BGM
+
+| 區段 | 內容 |
+|---|---|
+| `[BgmTable]` | 改寫曲子表(新增・替換曲子,戰場 / 軍略 / 兩者 / 不顯示)。曲名為 `[Text]` 18579 + 曲子。**請勿使用曲子 617~646,那是遊戲電影用的曲子**(新增的曲子用 647~699) |
+| `[BgmRandom]` | 播放畫面的曲子(選單・編輯模式・軍略等)時從候選中挑選代替。用按鍵換下一首(`NextKey`) |
+| `[StageRule]` Bgm編號 | 曲子選擇為「初期設定曲」時在該戰場播放的曲子 |
 
 ### 追加地圖・連戰
 
@@ -197,9 +244,32 @@ DLL 會讀取 `Launch.exe` 的建置時間戳記,自動使用對應版本的位�
 | `[StageRule]` | 在狹窄的地圖(164)讓武將不回本陣而持續進攻、再出擊秒數等(見「AI・戰場」) |
 | `[Sound]` UnlockBgm / `[BgmTable]` | 讓有資料卻無法選擇的曲子能在戰場・爭霸的選曲中使用。`[BgmTable]` 改寫曲目表(進階;自行準備 `RES\B00ddd.bin` 時) |
 
-隨附的 `version.ini` 是作者實際遊玩時的設定(開啟了許多功能)。把數值改回說明中寫的原始值,該部分就會恢復原狀。
+隨附的 `version.ini` 是作者實際遊玩時的設定(開啟了許多功能。已移除作者個人加入的 BGM・曲名,以及可能製作出沒有 mod 就會當機之武將的編輯功能)。把數值改回說明中寫的原始值,該部分就會恢復原狀。
 
 **目前無法使用的項目:** `[Display]` `Width` / `Height`、`[Debug]` 的調查用項目(`DumpText` / `DemoSeconds` / `WatchResetKey` 以外,包含 `OnlineJoinTest` / `OnlineHostTest`)、`[StratagemAI]` `Use`(暫緩中)、`[Camera]` `TerrainCollision`、`[EnemyPower]` 的 `…Difficulty` / `…AiRow`、`[Mod]` `LoadTableSize` 大於 90(會當機)。ini 中也標有「These don't work now」。請不要更改這些數值。
+
+## 工具
+
+兩者都以 Python 3(含 tkinter)執行。放到遊戲資料夾後按兩下即可。畫面文字有 日本語 / English / 繁體中文,會依遊戲的版本自動選擇(可用上方選單的 Language 變更)。
+
+### DW8E_BgmEdit.pyw(BGM 工具)
+
+在畫面上編寫 `version.ini` 的 `[BgmTable]` / `[Text]` / `[BgmRandom]` / `[StageRule]`。**從 ogg 加入曲子的方法:**
+
+1. 在清單中選擇空位(**建議 647~699**。617~646 是遊戲電影用的隱藏曲子,放入後電影中會同時播放兩首曲子)。
+2. 按「從 ogg 製作…」選擇 Ogg Vorbis 檔案(建議 48000Hz。mp3・flac 等請先用 fre:ac 等轉成 Ogg Vorbis)。會建立 `RES\B00ddd.bin` 並設為該位置的檔案。也可以設定循環起點(秒)(0 = 從頭,-1 = 不循環)。
+3. 決定分類(曲子選擇的分頁)・顯示位置(戰場 / 軍略 / 兩者 / 不顯示)・名稱・說明後,按「設定到此位置」。
+4. 按「儲存(version.ini)」。重新啟動遊戲後就會出現在曲子選擇中。
+
+畫面文字為日本語時名稱寫入 `[Text]`,English 時寫入 `[Text_EN]`,繁體中文時寫入 `[Text_CN]`。第一次儲存時會保留 `version.ini.bgm.bak`。各戰場的曲子・畫面曲子的隨機・分頁名稱也能用這個工具設定。
+
+### DW8E_EditBushouEditor.pyw(武將編輯器 v1.13)
+
+變更存檔(`SystemSave.dat` / `EditScenarioSaveNN.dat` / `QuickSave.dat` / `EmpireSaveNN.dat`)中武將的類型・生存方式・秘計・能力(也可隨機)。清單中有 Owner 欄位(`[OfficerMorale]` / `[OfficerPower]` 的編號)。
+
+- 「mod 擴大的值」: 以 `[mod]` 標記找出含有 mod 數值(體型的段數・異性零件・異性防具)的武將,改回遊戲的範圍或從 SystemSave 刪除。**請在移除 mod 之前使用。**
+- 請關閉遊戲後再儲存。原本的檔案會保留為 `原檔名.bak_日時`。
+- 秘計・生存方式・類型的名稱維持日文(可在 `DW8E_EditNames.txt` 變更)。作者是用日文版的存檔確認的。
 
 ## 記錄檔
 
